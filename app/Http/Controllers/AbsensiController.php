@@ -885,29 +885,51 @@ class AbsensiController extends Controller
     |--------------------------------------------------------------------------
     */
 
-    /**
-     * Halaman manajemen absensi global.
-     */
     public function indexAbsensiGlobal(Request $request)
-    {
-        $this->authorizeAdmin();
+{
+    $this->authorizeAdmin();
 
-        $validated = $request->validate([
-            'filter_tanggal' => [
-                'nullable',
-                'date',
-            ],
-        ]);
+    $validated = $request->validate([
+        'mode' => [
+            'nullable',
+            'in:harian,bulanan',
+        ],
+        'filter_tanggal' => [
+            'nullable',
+            'date',
+        ],
+        'filter_bulan' => [
+            'nullable',
+            'date_format:Y-m',
+        ],
+    ]);
 
-        $tanggalFilter =
-            $validated['filter_tanggal']
-            ?? Carbon::today()->format('Y-m-d');
+    $mode = $validated['mode'] ?? 'harian';
 
-        /*
-|--------------------------------------------------------------------------
-| Laporan yang menunggu persetujuan
-|--------------------------------------------------------------------------
-*/
+    $tanggalFilter = $validated['filter_tanggal']
+        ?? Carbon::today()->format('Y-m-d');
+
+    $bulanFilter = $validated['filter_bulan']
+        ?? Carbon::now()->format('Y-m');
+
+    $tanggalAwal = Carbon::createFromFormat('Y-m', $bulanFilter)
+        ->startOfMonth()
+        ->format('Y-m-d');
+
+    $tanggalAkhir = Carbon::createFromFormat('Y-m', $bulanFilter)
+        ->endOfMonth()
+        ->format('Y-m-d');
+
+    /*
+    |--------------------------------------------------------------------------
+    | ABSENSI HARIAN
+    |--------------------------------------------------------------------------
+    */
+
+    $draftLaporan = collect();
+    $laporanValid = collect();
+
+    if ($mode === 'harian') {
         $draftLaporan = LaporanHarian::with([
             'proyek',
             'pegawai.user',
@@ -918,11 +940,6 @@ class AbsensiController extends Controller
             ->orderBy('id', 'desc')
             ->get();
 
-        /*
-|--------------------------------------------------------------------------
-| Laporan yang sudah disetujui berdasarkan tanggal filter
-|--------------------------------------------------------------------------
-*/
         $laporanValid = LaporanHarian::with([
             'proyek',
             'pegawai.user',
@@ -933,15 +950,70 @@ class AbsensiController extends Controller
             ->orderBy('tanggal', 'desc')
             ->orderBy('id', 'desc')
             ->get();
-        return view(
-            'admin.manajemen-absensi',
-            compact(
-                'draftLaporan',
-                'laporanValid',
-                'tanggalFilter'
-            )
-        );
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | RIWAYAT ABSENSI BULANAN
+    |--------------------------------------------------------------------------
+    */
+
+    $proyekBulanan = collect();
+
+    if ($mode === 'bulanan') {
+        $proyekBulanan = Proyek::query()
+            ->whereHas('laporanHarians', function ($query) use (
+                $tanggalAwal,
+                $tanggalAkhir
+            ) {
+                $query
+                    ->whereBetween('tanggal', [
+                        $tanggalAwal,
+                        $tanggalAkhir,
+                    ])
+                    ->where('status_validasi', 'Disetujui');
+            })
+            ->withCount([
+                'laporanHarians as total_laporan_bulanan' => function ($query) use (
+                    $tanggalAwal,
+                    $tanggalAkhir
+                ) {
+                    $query
+                        ->whereBetween('tanggal', [
+                            $tanggalAwal,
+                            $tanggalAkhir,
+                        ])
+                        ->where('status_validasi', 'Disetujui');
+                },
+
+                'absensis as total_absensi_bulanan' => function ($query) use (
+                    $tanggalAwal,
+                    $tanggalAkhir
+                ) {
+                    $query
+                        ->whereBetween('tanggal', [
+                            $tanggalAwal,
+                            $tanggalAkhir,
+                        ])
+                        ->where('status_validasi', 'Disetujui');
+                },
+            ])
+            ->orderBy('nama_proyek')
+            ->get();
+    }
+
+    return view(
+        'admin.manajemen-absensi',
+        compact(
+            'mode',
+            'tanggalFilter',
+            'bulanFilter',
+            'draftLaporan',
+            'laporanValid',
+            'proyekBulanan'
+        )
+    );
+}
 
     /**
      * Normalisasi tanggal dari URL menjadi Y-m-d.
@@ -1026,53 +1098,54 @@ class AbsensiController extends Controller
      * Detail riwayat absensi sebuah proyek.
      */
     public function detailAbsensi(
-        Request $request,
-        Proyek $proyek
-    ) {
-        $this->authorizeAdmin();
+    Request $request,
+    Proyek $proyek
+) {
+    $this->authorizeAdmin();
 
-        $validated = $request->validate([
-            'filter_bulan' => [
-                'nullable',
-                'date_format:Y-m',
-            ],
-        ]);
+    $validated = $request->validate([
+        'filter_bulan' => [
+            'nullable',
+            'date_format:Y-m',
+        ],
+    ]);
 
-        $bulanFilter =
-            $validated['filter_bulan']
-            ?? Carbon::now()->format('Y-m');
+    $bulanFilter = $validated['filter_bulan']
+        ?? Carbon::now()->format('Y-m');
 
-        /*
-         * Buat tanggal awal dan akhir bulan.
-         */
-        $tanggalAwal = Carbon::createFromFormat(
-            'Y-m',
-            $bulanFilter
-        )->startOfMonth();
+    $tanggalAwal = Carbon::createFromFormat(
+        'Y-m',
+        $bulanFilter
+    )->startOfMonth();
 
-        $tanggalAkhir = $tanggalAwal->copy()->endOfMonth();
+    $tanggalAkhir = $tanggalAwal->copy()->endOfMonth();
 
-        $riwayatLaporan = LaporanHarian::with([
-            'pegawai.user',
-            'absensis.pegawai',
+    $riwayatLaporan = LaporanHarian::with([
+        'pegawai.user',
+        'absensis' => function ($query) {
+            $query
+                ->where('status_validasi', 'Disetujui')
+                ->with('pegawai');
+        },
+    ])
+        ->where('proyek_id', $proyek->id)
+        ->whereBetween('tanggal', [
+            $tanggalAwal->format('Y-m-d'),
+            $tanggalAkhir->format('Y-m-d'),
         ])
-            ->where('proyek_id', $proyek->id)
-            ->whereBetween('tanggal', [
-                $tanggalAwal->format('Y-m-d'),
-                $tanggalAkhir->format('Y-m-d'),
-            ])
-            ->orderBy('tanggal', 'desc')
-            ->get();
+        ->where('status_validasi', 'Disetujui')
+        ->orderBy('tanggal', 'desc')
+        ->get();
 
-        return view(
-            'admin.detail-absensi-proyek',
-            compact(
-                'proyek',
-                'riwayatLaporan',
-                'bulanFilter'
-            )
-        );
-    }
+    return view(
+        'admin.detail-absensi-proyek',
+        compact(
+            'proyek',
+            'riwayatLaporan',
+            'bulanFilter'
+        )
+    );
+}
 
     /**
      * Daftar absensi sore yang belum diselesaikan.

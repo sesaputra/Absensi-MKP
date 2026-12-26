@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Facades\View;
+use App\Services\DashboardAlertService;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -20,10 +22,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        // VPS runs behind Caddy TLS termination. Force https URLs in
-        // production so forms/assets never render with an http:// action.
-        if ($this->app->environment('production')) {
-            URL::forceScheme('https');
-        }
+        View::composer('layouts.navbar', function ($view) {
+            $view->with(
+                'peringatanNavbar',
+                app(DashboardAlertService::class)->getWarnings()
+            );
+        });
     }
 }

@@ -4,7 +4,6 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,7 +17,6 @@
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 
-    {{-- Tema visual MKP --}}
     <style>
         :root {
             --mkp-background: #F3F0E9;
@@ -42,12 +40,10 @@
             color: var(--mkp-text);
         }
 
-        /* Background utama seluruh halaman */
         .mkp-page-background {
             background-color: var(--mkp-background);
         }
 
-        /* Permukaan panel */
         .mkp-surface {
             background-color: var(--mkp-surface);
             border: 1px solid var(--mkp-border);
@@ -55,14 +51,12 @@
             box-shadow: 0 2px 8px rgb(41 37 36 / 3%);
         }
 
-        /* Permukaan sekunder */
         .mkp-surface-soft {
             background-color: var(--mkp-surface-soft);
             border: 1px solid var(--mkp-border);
             border-radius: 0.875rem;
         }
 
-        /* Scrollbar yang lebih halus */
         * {
             scrollbar-width: thin;
             scrollbar-color: #D6D0C5 transparent;
@@ -86,13 +80,11 @@
             background-color: #B8AEA0;
         }
 
-        /* Warna seleksi teks */
         ::selection {
             background-color: #E9D5B5;
             color: #292524;
         }
 
-        /* Fokus aksesibilitas */
         button:focus-visible,
         a:focus-visible,
         input:focus-visible,
@@ -102,7 +94,6 @@
             outline-offset: 3px;
         }
 
-        /* SweetAlert2 */
         .swal2-popup {
             font-family: 'Plus Jakarta Sans', sans-serif !important;
             border-radius: 1.25rem !important;
@@ -128,8 +119,6 @@
             padding: 0.75rem 1.25rem !important;
         }
 
-        /* Menghindari transisi berlebihan bagi pengguna yang
-           memilih pengurangan animasi di perangkatnya. */
         @media (prefers-reduced-motion: reduce) {
             html {
                 scroll-behavior: auto;
@@ -145,17 +134,24 @@
         }
     </style>
 
-    {{-- SweetAlert2 --}}
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 </head>
-
 
 <body class="bg-slate-100 font-sans antialiased text-slate-900">
 
     <div class="flex h-dvh overflow-hidden">
 
+        {{-- SIDEBAR --}}
         @include('layouts.sidebar')
 
+        {{-- OVERLAY MOBILE --}}
+        <div
+            id="sidebar-overlay"
+            class="fixed inset-0 z-[55] hidden bg-black/50 opacity-0 transition-opacity duration-300 md:hidden"
+            aria-hidden="true">
+        </div>
+
+        {{-- KONTEN UTAMA --}}
         <div class="flex min-w-0 flex-1 flex-col overflow-hidden bg-slate-100">
 
             @include('layouts.navbar')
@@ -167,36 +163,143 @@
         </div>
     </div>
 
-    {{-- Modal global berada di luar wrapper agar tidak terpotong overflow --}}
+    {{-- MODAL GLOBAL --}}
     @stack('modals')
 
-    {{-- Script global --}}
+    {{-- SCRIPT GLOBAL --}}
     <script>
-        document.addEventListener('DOMContentLoaded', function() {
+        document.addEventListener('DOMContentLoaded', function () {
 
             /*
-             * Dropdown profil.
-             * Tetap menggunakan ID yang sudah ada di navbar.
-             */
+            |--------------------------------------------------------------------------
+            | RESPONSIVE SIDEBAR
+            |--------------------------------------------------------------------------
+            */
+
+            const sidebar = document.getElementById('admin-sidebar');
+            const overlay = document.getElementById('sidebar-overlay');
+            const openButton = document.getElementById('sidebar-open-button');
+            const closeButton = document.getElementById('sidebar-close-button');
+
+            function openSidebar() {
+                if (!sidebar || !overlay) return;
+
+                sidebar.classList.remove('-translate-x-full');
+                overlay.classList.remove('hidden');
+
+                requestAnimationFrame(() => {
+                    overlay.classList.remove('opacity-0');
+                    overlay.classList.add('opacity-100');
+                });
+
+                document.body.classList.add('overflow-hidden');
+
+                if (openButton) {
+                    openButton.setAttribute('aria-expanded', 'true');
+                }
+            }
+
+            function closeSidebar() {
+                if (!sidebar || !overlay) return;
+
+                sidebar.classList.add('-translate-x-full');
+                overlay.classList.remove('opacity-100');
+                overlay.classList.add('opacity-0');
+
+                document.body.classList.remove('overflow-hidden');
+
+                if (openButton) {
+                    openButton.setAttribute('aria-expanded', 'false');
+                }
+
+                window.setTimeout(() => {
+                    if (window.innerWidth < 768) {
+                        overlay.classList.add('hidden');
+                    }
+                }, 300);
+            }
+
+            if (openButton) {
+                openButton.addEventListener('click', openSidebar);
+            }
+
+            if (closeButton) {
+                closeButton.addEventListener('click', closeSidebar);
+            }
+
+            if (overlay) {
+                overlay.addEventListener('click', closeSidebar);
+            }
+
+            if (sidebar) {
+                sidebar.querySelectorAll('nav a').forEach(link => {
+                    link.addEventListener('click', function () {
+                        if (window.innerWidth < 768) {
+                            closeSidebar();
+                        }
+                    });
+                });
+            }
+
+            document.addEventListener('keydown', function (event) {
+                if (event.key === 'Escape') {
+                    closeSidebar();
+                }
+            });
+
+            /*
+            |--------------------------------------------------------------------------
+            | RESPONSIVE RESET
+            |--------------------------------------------------------------------------
+            */
+
+            window.addEventListener('resize', function () {
+                if (window.innerWidth >= 768) {
+                    if (sidebar) {
+                        sidebar.classList.remove('-translate-x-full');
+                    }
+
+                    if (overlay) {
+                        overlay.classList.add('hidden');
+                        overlay.classList.remove('opacity-100');
+                        overlay.classList.add('opacity-0');
+                    }
+
+                    document.body.classList.remove('overflow-hidden');
+
+                    if (openButton) {
+                        openButton.setAttribute('aria-expanded', 'false');
+                    }
+                } else if (sidebar) {
+                    sidebar.classList.add('-translate-x-full');
+                }
+            });
+
+            /*
+            |--------------------------------------------------------------------------
+            | DROPDOWN PROFIL
+            |--------------------------------------------------------------------------
+            */
+
             const profileButton = document.getElementById('profil-button');
             const profileMenu = document.getElementById('profil-menu');
 
             if (profileButton && profileMenu) {
 
-                profileButton.addEventListener('click', function(event) {
+                profileButton.addEventListener('click', function (event) {
                     event.stopPropagation();
                     profileMenu.classList.toggle('hidden');
                 });
 
-                profileMenu.addEventListener('click', function(event) {
+                profileMenu.addEventListener('click', function (event) {
                     event.stopPropagation();
                 });
 
-                document.addEventListener('click', function() {
+                document.addEventListener('click', function () {
                     profileMenu.classList.add('hidden');
                 });
 
-                document.addEventListener('keydown', function(event) {
+                document.addEventListener('keydown', function (event) {
                     if (event.key === 'Escape') {
                         profileMenu.classList.add('hidden');
                     }
@@ -205,10 +308,11 @@
         });
 
         /*
-         * Toggle dropdown profil.
-         * Dipertahankan untuk kompatibilitas dengan pemanggilan inline
-         * toggleDropdown() yang mungkin masih digunakan.
-         */
+        |--------------------------------------------------------------------------
+        | KOMPATIBILITAS DROPDOWN
+        |--------------------------------------------------------------------------
+        */
+
         function toggleDropdown() {
             const menu = document.getElementById('profil-menu');
 
@@ -218,9 +322,11 @@
         }
 
         /*
-         * Konfirmasi penghapusan data menggunakan SweetAlert2.
-         * Form hanya dikirim setelah pengguna mengonfirmasi.
-         */
+        |--------------------------------------------------------------------------
+        | KONFIRMASI PENGHAPUSAN
+        |--------------------------------------------------------------------------
+        */
+
         function konfirmasiHapus(formId, namaData) {
             const form = document.getElementById(formId);
 
@@ -256,9 +362,7 @@
         }
     </script>
 
-    {{-- Tempat script tambahan dari halaman --}}
     @stack('scripts')
 
 </body>
-
 </html>

@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use App\Services\ProyekHealthService;
 
 class ProyekController extends Controller
 {
@@ -27,17 +28,36 @@ class ProyekController extends Controller
     /**
      * Menampilkan daftar proyek.
      */
-    public function index(): View
-    {
+
+    /**
+     * Menampilkan daftar proyek.
+     */
+    public function index(
+        ProyekHealthService $proyekHealthService
+    ): View {
         $proyeks = Proyek::query()
+            ->withSum([
+                'keuangans as total_pemasukan' => function ($query) {
+                    $query->where('tipe', 'Pemasukan');
+                },
+            ], 'nominal')
+            ->withSum([
+                'keuangans as total_pengeluaran' => function ($query) {
+                    $query->where('tipe', 'Pengeluaran');
+                },
+            ], 'nominal')
             ->latest()
             ->get();
+
+        // Menghitung kesehatan keuangan setiap proyek.
+        $proyeks = $proyekHealthService->hitung($proyeks);
 
         return view(
             'admin.manajemen-proyek',
             compact('proyeks')
         );
     }
+
 
     /**
      * Menyimpan proyek baru.

@@ -1,16 +1,37 @@
+
 <header
     id="admin-navbar"
-    class="sticky top-0 z-50 flex h-16 items-center justify-between
-           border-b border-slate-200/80 bg-white/90 px-4
+    class="sticky top-0 z-50 flex h-16 shrink-0 items-center justify-between
+           border-b border-slate-200/80 bg-white/90 px-3
            backdrop-blur-xl transition-all duration-300
            sm:px-6 lg:px-8">
 
-    {{-- =========================================================
-        LEFT : BREADCRUMB
-    ========================================================== --}}
-    <div class="flex min-w-0 items-center">
-        <nav
-            aria-label="Breadcrumb"
+    {{-- LEFT : HAMBURGER + BREADCRUMB --}}
+    <div class="flex min-w-0 items-center gap-2 sm:gap-3">
+
+        <button
+            type="button"
+            id="sidebar-open-button"
+            aria-label="Buka menu navigasi"
+            aria-controls="admin-sidebar"
+            aria-expanded="false"
+            class="flex h-10 w-10 shrink-0 items-center justify-center
+                   rounded-xl border border-slate-200 bg-white
+                   text-slate-600 shadow-sm transition-all
+                   hover:border-slate-300 hover:bg-slate-50
+                   hover:text-slate-900
+                   focus:outline-none focus:ring-2 focus:ring-slate-400/30
+                   md:hidden">
+
+            <svg class="h-5 w-5" fill="none" stroke="currentColor"
+                viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round"
+                    stroke-width="1.8" d="M4 6h16M4 12h16M4 18h16"/>
+            </svg>
+        </button>
+
+        {{-- BREADCRUMB --}}
+        <nav aria-label="Breadcrumb"
             class="flex min-w-0 items-center gap-2 text-sm">
 
             @php
@@ -23,104 +44,249 @@
                 );
             @endphp
 
-            {{-- PARENT PAGE --}}
             @if($currentTitle && strtolower($currentTitle) !== 'dashboard')
-                <a
-                    href="{{ url('/dashboard') }}"
+                <a href="{{ url('/dashboard') }}"
                     class="hidden items-center gap-2 rounded-lg px-2 py-1.5
                            text-slate-500 transition-colors
                            hover:bg-slate-100 hover:text-blue-600 sm:inline-flex">
 
-                    <svg
-                        class="h-4 w-4"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                        aria-hidden="true">
-                        <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor"
+                        viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round"
                             stroke-width="1.8"
-                            d="m3 10 9-7 9 7M5 9v11h14V9M9 20v-6h6v6" />
+                            d="m3 10 9-7 9 7M5 9v11h14V9M9 20v-6h6v6"/>
                     </svg>
 
                     <span class="font-medium">Dashboard</span>
                 </a>
 
-                <svg
-                    class="hidden h-4 w-4 shrink-0 text-slate-300 sm:block"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true">
-                    <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        stroke-width="1.8"
-                        d="m9 18 6-6-6-6" />
+                <svg class="hidden h-4 w-4 shrink-0 text-slate-300 sm:block"
+                    fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round"
+                        stroke-width="1.8" d="m9 18 6-6-6-6"/>
                 </svg>
             @endif
 
-            {{-- CURRENT PAGE --}}
-            <span
-                class="max-w-[180px] truncate font-semibold
-                       tracking-tight text-slate-800 sm:max-w-none">
+            <span class="max-w-[130px] truncate font-semibold
+                         tracking-tight text-slate-800 sm:max-w-none">
                 {{ $currentTitle ?: 'Dashboard' }}
             </span>
         </nav>
     </div>
 
-
-    {{-- =========================================================
-        RIGHT : NOTIFICATION, PROFILE, LOGOUT
-    ========================================================== --}}
-    <div class="ml-3 flex shrink-0 items-center gap-2 sm:gap-3">
+    {{-- RIGHT --}}
+    <div class="ml-2 flex shrink-0 items-center gap-1.5 sm:gap-3">
 
         {{-- NOTIFICATION --}}
-        <button
-            type="button"
-            aria-label="Notifikasi"
-            title="Notifikasi"
-            class="relative flex h-10 w-10 items-center justify-center
-                   rounded-xl border border-transparent text-slate-500
-                   transition-all duration-200
-                   hover:border-blue-100 hover:bg-blue-50
-                   hover:text-blue-600
-                   focus:outline-none focus:ring-2
-                   focus:ring-blue-500/30">
+        @php
+            $notifications = collect($peringatanNavbar ?? []);
 
-            <svg
-                class="h-5 w-5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true">
-                <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="1.7"
-                    d="M15 17h5l-1.405-1.405A2.032
-                       2.032 0 0118 14.158V11a6.002
-                       6.002 0 00-4-5.659V5a2 2
-                       0 10-4 0v.341C7.67 6.165
-                       6 8.388 6 11v3.159c0
-                       .538-.214 1.055-.595
-                       1.436L4 17h5m6 0v1a3
-                       3 0 11-6 0v-1m6 0H9" />
-            </svg>
+            $notificationCount = $notifications->count();
+        @endphp
 
-            {{-- NOTIFICATION INDICATOR --}}
-            <span
-                class="absolute right-2 top-2 h-2 w-2
-                       rounded-full bg-blue-500
-                       ring-2 ring-white">
-            </span>
-        </button>
+        <div class="relative" id="notification-wrapper">
 
+            <button
+                type="button"
+                id="notification-button"
+                aria-label="Notifikasi"
+                aria-expanded="false"
+                aria-controls="notification-dropdown"
+                class="relative flex h-10 w-10 items-center justify-center
+                       rounded-xl border border-transparent text-slate-500
+                       transition-all duration-200
+                       hover:border-slate-200 hover:bg-slate-50
+                       hover:text-slate-900
+                       focus:outline-none focus:ring-2
+                       focus:ring-slate-400/30">
+
+                <svg class="h-5 w-5" fill="none" stroke="currentColor"
+                    viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round"
+                        stroke-width="1.7"
+                        d="M15 17h5l-1.405-1.405A2.032
+                           2.032 0 0118 14.158V11a6.002
+                           6.002 0 00-4-5.659V5a2 2
+                           0 10-4 0v.341C7.67 6.165
+                           6 8.388 6 11v3.159c0
+                           .538-.214 1.055-.595
+                           1.436L4 17h5m6 0v1a3
+                           3 0 11-6 0v-1m6 0H9"/>
+                </svg>
+
+                @if($notificationCount > 0)
+                    <span class="absolute right-1.5 top-1.5 flex
+                                 h-4 min-w-4 items-center justify-center
+                                 rounded-full bg-rose-500 px-1
+                                 text-[9px] font-bold text-white
+                                 ring-2 ring-white">
+                        {{ $notificationCount > 9 ? '9+' : $notificationCount }}
+                    </span>
+                @endif
+            </button>
+
+            {{-- DROPDOWN --}}
+            <div
+                id="notification-dropdown"
+                class="absolute right-0 top-full z-[60] mt-3 hidden
+                       w-[min(360px,calc(100vw-24px))]
+                       overflow-hidden rounded-2xl border
+                       border-slate-200 bg-white shadow-xl
+                       shadow-slate-900/10">
+
+                {{-- HEADER --}}
+                <div class="flex items-center justify-between
+                            border-b border-slate-100 px-4 py-4">
+
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-900">
+                            Notifikasi
+                        </h3>
+
+                        <p class="mt-0.5 text-[11px] text-slate-500">
+                            Informasi dan peringatan sistem
+                        </p>
+                    </div>
+
+                    <span class="rounded-lg bg-slate-100 px-2 py-1
+                                 text-[10px] font-semibold text-slate-600">
+                        {{ $notificationCount }} Peringatan
+                    </span>
+                </div>
+
+                {{-- NOTIFICATION LIST --}}
+                <div class="max-h-[360px] overflow-y-auto">
+
+                    @forelse($notifications as $notification)
+
+                        @php
+                            $isDanger = ($notification['prioritas'] ?? 99) === 1;
+
+                            $iconColor = $notification['warnaIkon']
+                                ?? ($isDanger
+                                    ? 'bg-rose-50 text-rose-600'
+                                    : 'bg-amber-50 text-amber-600');
+
+                            $hoverColor = $notification['hover']
+                                ?? 'hover:bg-slate-50';
+
+                            $actionColor = $notification['warnaAksi']
+                                ?? 'text-slate-600';
+                        @endphp
+
+                        <a href="{{ $notification['url'] }}"
+                            class="group flex gap-3 border-b border-slate-100
+                                   px-4 py-3.5 transition-colors
+                                   {{ $hoverColor }}">
+
+                            {{-- ICON --}}
+                            <div class="flex h-9 w-9 shrink-0 items-center
+                                        justify-center rounded-xl
+                                        {{ $iconColor }}">
+
+                                <svg class="h-4 w-4" fill="none"
+                                    stroke="currentColor"
+                                    viewBox="0 0 24 24"
+                                    aria-hidden="true">
+                                    <path stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                        stroke-width="1.8"
+                                        d="{{ $notification['ikon'] }}"/>
+                                </svg>
+                            </div>
+
+                            {{-- CONTENT --}}
+                            <div class="min-w-0 flex-1">
+
+                                <div class="flex items-start justify-between gap-2">
+                                    <p class="text-xs font-bold text-slate-800">
+                                        {{ ucfirst($notification['judul']) }}
+                                    </p>
+
+                                    <span class="mt-1 h-1.5 w-1.5 shrink-0
+                                                 rounded-full
+                                                 {{ $isDanger
+                                                    ? 'bg-rose-500'
+                                                    : 'bg-amber-500' }}">
+                                    </span>
+                                </div>
+
+                                <p class="mt-1 text-[11px] leading-relaxed
+                                          text-slate-500">
+                                    {{ $notification['deskripsi'] }}
+                                </p>
+
+                                <div class="mt-2 flex items-center justify-between gap-2">
+
+                                    @if(($notification['jumlah'] ?? 0) > 1)
+                                        <span class="text-[10px] text-slate-400">
+                                            {{ $notification['jumlah'] }} data terkait
+                                        </span>
+                                    @else
+                                        <span></span>
+                                    @endif
+
+                                    <span class="text-[10px] font-semibold
+                                                 {{ $actionColor }}
+                                                 group-hover:underline">
+                                        {{ $notification['aksi'] }}
+                                        &rarr;
+                                    </span>
+                                </div>
+                            </div>
+                        </a>
+
+                    @empty
+
+                        <div class="px-5 py-10 text-center">
+
+                            <div class="mx-auto flex h-12 w-12
+                                        items-center justify-center
+                                        rounded-full bg-slate-100">
+
+                                <svg class="h-5 w-5 text-slate-400"
+                                    fill="none" stroke="currentColor"
+                                    viewBox="0 0 24 24">
+                                    <path stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                        stroke-width="1.7"
+                                        d="M15 17h5l-1.405-1.405A2.032
+                                           2.032 0 0118 14.158V11a6.002
+                                           6.002 0 00-4-5.659V5a2 2
+                                           0 10-4 0v.341C7.67 6.165
+                                           6 8.388 6 11v3.159c0
+                                           .538-.214 1.055-.595
+                                           1.436L4 17h5m6 0v1a3
+                                           3 0 11-6 0v-1m6 0H9"/>
+                                </svg>
+                            </div>
+
+                            <p class="mt-3 text-xs font-semibold
+                                      text-slate-700">
+                                Tidak ada peringatan
+                            </p>
+
+                            <p class="mt-1 text-[11px] text-slate-400">
+                                Belum ada informasi untuk ditampilkan.
+                            </p>
+                        </div>
+
+                    @endforelse
+
+                </div>
+
+                {{-- FOOTER --}}
+                <div class="border-t border-slate-100 bg-slate-50/70
+                            px-4 py-3">
+                    <p class="text-center text-[10px] text-slate-400">
+                        Notifikasi Sistem MKP
+                    </p>
+                </div>
+            </div>
+        </div>
 
         {{-- SEPARATOR --}}
-        <div class="h-7 w-px bg-slate-200"></div>
-
+        <div class="hidden h-7 w-px bg-slate-200 sm:block"></div>
 
         {{-- USER DATA --}}
         @php
@@ -135,82 +301,63 @@
             $initials = $initials ?: 'A';
         @endphp
 
-
         {{-- PROFILE --}}
         <div class="flex min-w-0 items-center gap-2.5 rounded-xl
-                    px-1.5 py-1 transition-colors
-                    sm:px-2">
+                    px-1 py-1 transition-colors sm:px-2">
 
-            {{-- AVATAR --}}
-            <div
-                class="flex h-9 w-9 shrink-0 items-center justify-center
-                       rounded-xl border border-blue-100
-                       bg-blue-50 text-xs font-bold
-                       tracking-wide text-blue-700">
+            <div class="flex h-9 w-9 shrink-0 items-center
+                        justify-center rounded-xl border
+                        border-blue-100 bg-blue-50 text-xs
+                        font-bold tracking-wide text-blue-700">
                 {{ $initials }}
             </div>
 
-            {{-- NAME & ROLE --}}
             <div class="hidden min-w-0 md:block">
-                <p
-                    class="max-w-[140px] truncate text-sm
-                           font-semibold leading-5 text-slate-800">
+                <p class="max-w-[140px] truncate text-sm
+                          font-semibold leading-5 text-slate-800">
                     {{ $name }}
                 </p>
 
-                <p
-                    class="mt-0.5 max-w-[140px] truncate text-[11px]
-                           font-medium text-slate-500">
+                <p class="mt-0.5 max-w-[140px] truncate
+                          text-[11px] font-medium text-slate-500">
                     {{ auth()->user()->role === 'super_admin'
                         ? 'Super Administrator'
-                        : 'Admin Proyek' }}
+                        : (auth()->user()->role === 'admin'
+                            ? 'Admin Proyek'
+                            : 'Pengawas') }}
                 </p>
             </div>
         </div>
 
-
         {{-- SEPARATOR --}}
-        <div class="mx-0.5 h-7 w-px bg-slate-200"></div>
-
+        <div class="mx-0.5 hidden h-7 w-px bg-slate-200 sm:block"></div>
 
         {{-- LOGOUT --}}
-        <form
-            action="{{ url('/logout') }}"
-            method="POST"
+        <form action="{{ url('/logout') }}" method="POST"
             class="flex items-center">
-
             @csrf
 
-            <button
-                type="submit"
+            <button type="submit"
                 aria-label="Keluar Sistem"
                 title="Keluar Sistem"
                 class="group flex h-10 items-center justify-center
                        gap-2 rounded-xl border border-transparent
-                       px-2.5 text-slate-500
-                       transition-all duration-200
+                       px-2 text-slate-500 transition-all duration-200
                        hover:border-rose-100 hover:bg-rose-50
                        hover:text-rose-600
                        focus:outline-none focus:ring-2
-                       focus:ring-rose-500/30
-                       sm:px-3">
+                       focus:ring-rose-500/30 sm:px-3">
 
-                <svg
-                    class="h-[18px] w-[18px] shrink-0
-                           transition-transform duration-200
-                           group-hover:translate-x-0.5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true">
-                    <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
+                <svg class="h-[18px] w-[18px] shrink-0
+                            transition-transform duration-200
+                            group-hover:translate-x-0.5"
+                    fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round"
                         stroke-width="1.8"
                         d="M17 16l4-4m0 0-4-4m4 4H7
                            m6 4v1a3 3 0 01-3 3H6
                            a3 3 0 01-3-3V7a3 3
-                           0 013-3h4a3 3 0 013 3v1" />
+                           0 013-3h4a3 3 0 013 3v1"/>
                 </svg>
 
                 <span class="hidden text-xs font-semibold sm:inline">
@@ -222,42 +369,88 @@
     </div>
 </header>
 
-
-{{-- =========================================================
-    NAVBAR SCROLL EFFECT
-========================================================= --}}
+{{-- NAVBAR SCRIPTS --}}
 <script>
     document.addEventListener('DOMContentLoaded', function () {
+
+        // Navbar scroll effect
         const navbar = document.getElementById('admin-navbar');
 
-        if (!navbar) {
-            return;
+        if (navbar) {
+            const updateNavbar = () => {
+                if (window.scrollY > 8) {
+                    navbar.classList.add(
+                        'bg-white/95',
+                        'shadow-sm',
+                        'border-slate-200'
+                    );
+
+                    navbar.classList.remove('bg-white/90');
+                } else {
+                    navbar.classList.remove(
+                        'bg-white/95',
+                        'shadow-sm',
+                        'border-slate-200'
+                    );
+
+                    navbar.classList.add('bg-white/90');
+                }
+            };
+
+            updateNavbar();
+
+            window.addEventListener('scroll', updateNavbar, {
+                passive: true
+            });
         }
 
-        const updateNavbar = () => {
-            if (window.scrollY > 8) {
-                navbar.classList.add(
-                    'bg-white/95',
-                    'shadow-sm',
-                    'border-slate-200'
-                );
+        // Notification dropdown
+        const notificationButton = document.getElementById(
+            'notification-button'
+        );
 
-                navbar.classList.remove('bg-white/90');
-            } else {
-                navbar.classList.remove(
-                    'bg-white/95',
-                    'shadow-sm',
-                    'border-slate-200'
-                );
+        const notificationDropdown = document.getElementById(
+            'notification-dropdown'
+        );
 
-                navbar.classList.add('bg-white/90');
+        const notificationWrapper = document.getElementById(
+            'notification-wrapper'
+        );
+
+        if (notificationButton && notificationDropdown) {
+
+            function closeNotification() {
+                notificationDropdown.classList.add('hidden');
+                notificationButton.setAttribute('aria-expanded', 'false');
             }
-        };
 
-        updateNavbar();
+            notificationButton.addEventListener('click', function (event) {
+                event.stopPropagation();
 
-        window.addEventListener('scroll', updateNavbar, {
-            passive: true
-        });
+                const isOpen = !notificationDropdown.classList.contains('hidden');
+
+                if (isOpen) {
+                    closeNotification();
+                } else {
+                    notificationDropdown.classList.remove('hidden');
+                    notificationButton.setAttribute('aria-expanded', 'true');
+                }
+            });
+
+            document.addEventListener('click', function (event) {
+                if (
+                    notificationWrapper &&
+                    !notificationWrapper.contains(event.target)
+                ) {
+                    closeNotification();
+                }
+            });
+
+            document.addEventListener('keydown', function (event) {
+                if (event.key === 'Escape') {
+                    closeNotification();
+                }
+            });
+        }
     });
 </script>
