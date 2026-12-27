@@ -239,6 +239,8 @@ Route::middleware('auth')->group(function () {
         | Keuangan & Payroll
         |--------------------------------------------------------------------------
         */
+        Route::get('/payroll', [KeuanganProyekController::class, 'payrollProjectIndex'])
+            ->name('payroll.index');
 
         Route::get(
             '/admin/proyek/{proyek}/payroll',
@@ -287,6 +289,7 @@ Route::middleware('auth')->group(function () {
             [KeuanganProyekController::class, 'update']
         )->name('proyek.keuangan.update');
     });
+
 
 
 

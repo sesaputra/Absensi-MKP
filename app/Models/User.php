@@ -50,4 +50,34 @@ class User extends Authenticatable
     {
         return $this->role === 'pengawas';
     }
+
+    public function canAccessSystem(): bool
+    {
+        // Admin dan Super Admin tetap memiliki akses.
+        if ($this->isSuperAdmin() || $this->isAdmin()) {
+            return true;
+        }
+
+        // Role selain yang dikenal tidak diperbolehkan.
+        if (!$this->isPengawas()) {
+            return false;
+        }
+
+        $pegawai = $this->pegawai()
+            ->with('jabatan')
+            ->first();
+
+        // Akun Pengawas wajib terhubung dengan data pegawai.
+        if (!$pegawai) {
+            return false;
+        }
+
+        // Pegawai nonaktif tidak boleh login.
+        if ($pegawai->status !== 'aktif') {
+            return false;
+        }
+
+        // Jabatan terbaru harus mengizinkan login.
+        return $pegawai->jabatan?->allowsLogin() ?? false;
+    }
 }

@@ -2,15 +2,16 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\LaporanHarian;
 use App\Models\Pegawai;
 use App\Models\Proyek;
+use App\Services\DashboardAlertService;
 use Illuminate\Contracts\View\View;
 
 class DashboardController extends Controller
 {
-    public function index(): View
-    {
+    public function index(
+        DashboardAlertService $alertService
+    ): View {
         /*
         |--------------------------------------------------------------------------
         | Statistik Utama
@@ -29,11 +30,6 @@ class DashboardController extends Controller
             ->where('status', 'aktif')
             ->count();
 
-        $totalPendingValidasi = LaporanHarian::query()
-            ->where('status_validasi', 'Menunggu Persetujuan')
-            ->count();
-
-
         /*
         |--------------------------------------------------------------------------
         | Konfigurasi Kesehatan Keuangan
@@ -46,15 +42,10 @@ class DashboardController extends Controller
         $batasRABWaspada = 75;
         $batasRABKritis = 90;
 
-
         /*
         |--------------------------------------------------------------------------
         | Proyek Aktif + Ringkasan Keuangan
         |--------------------------------------------------------------------------
-        |
-        | Pemasukan  = dana/termin yang benar-benar diterima.
-        | Pengeluaran = uang yang sudah dibelanjakan.
-        |
         */
 
         $proyekAktif = Proyek::query()
@@ -72,7 +63,6 @@ class DashboardController extends Controller
             ->latest()
             ->get();
 
-
         /*
         |--------------------------------------------------------------------------
         | Hitung Kondisi Keuangan Setiap Proyek
@@ -80,76 +70,38 @@ class DashboardController extends Controller
         */
 
         foreach ($proyekAktif as $proyek) {
-
             $totalPemasukan = (float) ($proyek->total_pemasukan ?? 0);
-
             $totalPengeluaran = (float) ($proyek->total_pengeluaran ?? 0);
-
             $anggaran = (float) ($proyek->anggaran ?? 0);
 
-
-            /*
-            |--------------------------------------------------------------------------
-            | Cash Flow
-            |--------------------------------------------------------------------------
-            */
-
             $kasTersedia = $totalPemasukan - $totalPengeluaran;
-
-
-            /*
-            |--------------------------------------------------------------------------
-            | Penggunaan RAB
-            |--------------------------------------------------------------------------
-            */
 
             $persentasePengeluaran = $anggaran > 0
                 ? ($totalPengeluaran / $anggaran) * 100
                 : 0;
 
-
-            /*
-            |--------------------------------------------------------------------------
-            | Health Status
-            |--------------------------------------------------------------------------
-            */
-
             if ($anggaran <= 0) {
-
                 $healthStatus = 'Anggaran Belum Diatur';
                 $healthLevel = 'neutral';
             } elseif ($kasTersedia < 0) {
-
                 $healthStatus = 'Kas Negatif';
                 $healthLevel = 'danger';
             } elseif ($kasTersedia <= $batasKasKritis) {
-
                 $healthStatus = 'Dana Kritis';
                 $healthLevel = 'danger';
             } elseif ($kasTersedia <= $batasKasMenipis) {
-
                 $healthStatus = 'Dana Menipis';
                 $healthLevel = 'warning';
             } elseif ($persentasePengeluaran >= $batasRABKritis) {
-
                 $healthStatus = 'Pengeluaran Kritis';
                 $healthLevel = 'danger';
             } elseif ($persentasePengeluaran >= $batasRABWaspada) {
-
                 $healthStatus = 'Awas Menipis';
                 $healthLevel = 'warning';
             } else {
-
                 $healthStatus = 'Kas Aman';
                 $healthLevel = 'safe';
             }
-
-
-            /*
-            |--------------------------------------------------------------------------
-            | Simpan Hasil Perhitungan
-            |--------------------------------------------------------------------------
-            */
 
             $proyek->kas_tersedia = $kasTersedia;
 
@@ -159,24 +111,14 @@ class DashboardController extends Controller
             );
 
             $proyek->health_status = $healthStatus;
-
             $proyek->health_level = $healthLevel;
         }
 
-
-
         /*
-|--------------------------------------------------------------------------
-| Proyek yang Ditampilkan di Dashboard
-|--------------------------------------------------------------------------
-|
-| Prioritas:
-| 1. danger  : Krisis / tidak aman
-| 2. warning : Dana menipis / perlu perhatian
-| 3. safe    : Kondisi aman
-| 4. neutral : Status netral
-|
-*/
+        |--------------------------------------------------------------------------
+        | Urutan Kesehatan Proyek
+        |--------------------------------------------------------------------------
+        */
 
         $urutanKesehatan = [
             'danger' => 1,
@@ -193,10 +135,9 @@ class DashboardController extends Controller
 
         $proyekKesehatan = $proyekAktif->take(6);
 
-
         /*
         |--------------------------------------------------------------------------
-        | Proyek Kritis
+        | Statistik Kesehatan Proyek
         |--------------------------------------------------------------------------
         */
 
@@ -204,17 +145,32 @@ class DashboardController extends Controller
             ->where('health_level', 'danger')
             ->count();
 
-
-        /*
-        |--------------------------------------------------------------------------
-        | Proyek Dana Menipis
-        |--------------------------------------------------------------------------
-        */
-
         $totalProyekDanaMenipis = $proyekAktif
             ->where('health_level', 'warning')
             ->count();
 
+        /*
+        |--------------------------------------------------------------------------
+        | Data Peringatan
+        |--------------------------------------------------------------------------
+        |
+        | Menggunakan DashboardAlertService sebagai sumber peringatan.
+        |
+        */
+
+        $peringatan = $alertService->getWarnings();
+
+        $peringatanProyek = $peringatan
+            ->where('jenis', 'proyek')
+            ->values();
+
+        $totalPendingValidasi = $peringatan
+            ->where('judul', 'laporan absensi menunggu validasi')
+            ->sum('jumlah');
+
+        $totalPegawaiTanpaAkun = $peringatan
+            ->where('judul', 'pegawai belum memiliki akun')
+            ->sum('jumlah');
 
         /*
         |--------------------------------------------------------------------------
@@ -228,19 +184,6 @@ class DashboardController extends Controller
             ->take(5)
             ->get();
 
-
-        /*
-        |--------------------------------------------------------------------------
-        | Pegawai Aktif Tanpa Akun
-        |--------------------------------------------------------------------------
-        */
-
-        $totalPegawaiTanpaAkun = Pegawai::query()
-            ->where('status', 'aktif')
-            ->whereNull('user_id')
-            ->count();
-
-
         /*
         |--------------------------------------------------------------------------
         | Aktivitas Terbaru
@@ -248,7 +191,6 @@ class DashboardController extends Controller
         */
 
         $recentActivities = collect();
-
 
         /*
         |--------------------------------------------------------------------------
@@ -267,6 +209,8 @@ class DashboardController extends Controller
             'proyekKesehatan',
             'pegawais',
             'recentActivities',
+            'peringatanProyek',
+            'peringatan',
         ));
     }
 }

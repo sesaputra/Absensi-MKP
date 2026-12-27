@@ -12,6 +12,7 @@ class AuthController extends Controller
     /**
      * Proses autentikasi pengguna.
      */
+
     public function authenticate(Request $request): RedirectResponse
     {
         $credentials = $request->validate([
@@ -27,24 +28,33 @@ class AuthController extends Controller
                 ->onlyInput('email');
         }
 
-        // Regenerasi session setelah login berhasil
-        // untuk mencegah session fixation.
         $request->session()->regenerate();
 
         /** @var User $user */
         $user = Auth::user();
 
-        // Super Admin dan Admin masuk ke dashboard utama.
+        // Periksa apakah akun masih memiliki hak akses.
+        if (!$user->canAccessSystem()) {
+            Auth::logout();
+
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return back()->withErrors([
+                'email' => 'Akun Anda tidak memiliki akses ke sistem. Silakan hubungi administrator.',
+            ])->onlyInput('email');
+        }
+
+        // Super Admin dan Admin.
         if ($user->isSuperAdmin() || $user->isAdmin()) {
             return redirect()->intended('/dashboard');
         }
 
-        // Pengawas masuk ke dashboard pengawas.
+        // Pengawas.
         if ($user->isPengawas()) {
             return redirect()->intended('/pengawas/dashboard');
         }
 
-        // Pengaman jika terdapat role yang tidak dikenali.
         Auth::logout();
 
         $request->session()->invalidate();
@@ -54,6 +64,7 @@ class AuthController extends Controller
             'email' => 'Akun Anda tidak memiliki akses ke sistem.',
         ]);
     }
+
 
     /**
      * Logout pengguna.

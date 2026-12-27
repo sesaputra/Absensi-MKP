@@ -26,7 +26,7 @@ class LaporanHarianController extends Controller
 
         return view('pengawas.laporan-harian', compact('proyek', 'laporanHariIni', 'tanggalHariIni'));
     }
-    
+
     // 2. Menyimpan Laporan Teks dan Mengubah Progres Slider (Smart Change-Log)
     public function store(Request $request, Proyek $proyek)
     {
@@ -83,7 +83,8 @@ class LaporanHarianController extends Controller
                     ],
                     [
                         'pegawai_id' => $pegawai_id,
-                        'kegiatan' => $kegiatanFinal
+                        'kegiatan' => $kegiatanFinal,
+                        'status_validasi' => 'Menunggu Persetujuan',
                     ]
                 );
             });
@@ -94,38 +95,56 @@ class LaporanHarianController extends Controller
         }
     }
 
-    // 3. Menampilkan Riwayat Laporan Harian untuk ADMIN (Sistem Filter Per Bulan)
+    // 3. Menampilkan Riwayat Laporan Harian untuk ADMIN
+    // Hanya laporan yang sudah disetujui Admin
     public function indexAdmin(Request $request, Proyek $proyek)
     {
-        // 1. Ambil daftar bulan & tahun unik yang punya laporan dari database
-        $availableMonths = LaporanHarian::where('proyek_id', $proyek->id)
-            ->orderBy('tanggal', 'desc')
+        // Validasi filter bulan
+        $request->validate([
+            'bulan' => 'nullable|date_format:Y-m',
+        ]);
+
+        // 1. Ambil daftar bulan yang memiliki laporan DISETUJUI
+        $availableMonths = LaporanHarian::query()
+            ->where('proyek_id', $proyek->id)
+            ->where('status_validasi', 'Disetujui')
+            ->orderByDesc('tanggal')
             ->pluck('tanggal')
             ->map(function ($date) {
-                return Carbon::parse($date)->format('Y-m'); // Format: 2026-08
+                return Carbon::parse($date)->format('Y-m');
             })
             ->unique()
             ->values();
 
-        // 2. Tentukan bulan apa yang sedang dibuka (Default: Bulan dari laporan terbaru, atau request URL)
+        // 2. Tentukan bulan yang ditampilkan
+        // Default: bulan dari laporan disetujui terbaru
         $selectedMonth = $request->input('bulan');
 
         if (!$selectedMonth) {
-            $selectedMonth = $availableMonths->first() ?? Carbon::now()->format('Y-m');
+            $selectedMonth = $availableMonths->first()
+                ?? Carbon::now()->format('Y-m');
         }
 
-        // Pecah Tahun dan Bulan (Contoh: "2026-08" menjadi "2026" dan "08")
+        // 3. Pecah tahun dan bulan
         $year = substr($selectedMonth, 0, 4);
         $month = substr($selectedMonth, 5, 2);
 
-        // 3. Tarik data HANYA untuk bulan dan tahun yang terpilih (TIDAK PERLU PAGINASI)
-        $riwayatLaporan = LaporanHarian::with('pegawai')
+        // 4. Ambil laporan hanya jika sudah disetujui Admin
+        $riwayatLaporan = LaporanHarian::with([
+            'pegawai.jabatan',
+        ])
             ->where('proyek_id', $proyek->id)
+            ->where('status_validasi', 'Disetujui')
             ->whereYear('tanggal', $year)
             ->whereMonth('tanggal', $month)
-            ->orderBy('tanggal', 'desc')
+            ->orderByDesc('tanggal')
             ->get();
 
-        return view('admin.riwayat-laporan-proyek', compact('proyek', 'riwayatLaporan', 'availableMonths', 'selectedMonth'));
+        return view('admin.riwayat-laporan-proyek', compact(
+            'proyek',
+            'riwayatLaporan',
+            'availableMonths',
+            'selectedMonth'
+        ));
     }
 }

@@ -276,7 +276,10 @@
 
                         {{-- PAYROLL --}}
                         <a
-                            href="{{ route('proyek.payroll', $proyek->id) }}"
+                            href="{{ route('proyek.payroll', [
+                            'proyek' => $proyek->id,
+                            'from' => 'keuangan'
+                            ]) }}"
                             class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:shadow-md">
                             Rincian Upah
                             <svg class="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">

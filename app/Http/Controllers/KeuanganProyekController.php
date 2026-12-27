@@ -1033,10 +1033,36 @@ class KeuanganProyekController extends Controller
     }
 
     /*
+|--------------------------------------------------------------------------
+| DAFTAR PROYEK PAYROLL
+|--------------------------------------------------------------------------
+*/
+    public function payrollProjectIndex(): View
+    {
+        $proyekIds = Absensi::query()
+            ->where('status', 'Hadir')
+            ->where('status_validasi', 'Disetujui')
+            ->where('status_pembayaran', 'Belum Dibayar')
+            ->distinct()
+            ->pluck('proyek_id');
+
+        $proyeks = Proyek::query()
+            ->whereIn('id', $proyekIds)
+            ->whereIn('status', [
+                'Akan Dimulai',
+                'Berjalan',
+            ])
+            ->orderBy('nama_proyek')
+            ->get();
+
+        return view('admin.payroll-index', compact('proyeks'));
+    }
+    /*
     |--------------------------------------------------------------------------
     | HALAMAN REKAP / RINCIAN UPAH
     |--------------------------------------------------------------------------
     */
+
 
     public function payrollIndex(
         Request $request,
@@ -1059,13 +1085,13 @@ class KeuanganProyekController extends Controller
         ]);
 
         /*
-        |--------------------------------------------------------------------------
-        | Default periode = 7 hari terakhir
-        |--------------------------------------------------------------------------
-        |
-        | Tetapi tidak boleh mundur melewati tanggal mulai proyek.
-        |
-        */
+    |--------------------------------------------------------------------------
+    | Default periode = 7 hari terakhir
+    |--------------------------------------------------------------------------
+    |
+    | Tetapi tidak boleh mundur melewati tanggal mulai proyek.
+    |
+    */
 
         $defaultStartDate = now()
             ->subDays(6)
@@ -1098,10 +1124,10 @@ class KeuanganProyekController extends Controller
         );
 
         /*
-        |--------------------------------------------------------------------------
-        | Cari pegawai berdasarkan absensi yang memenuhi syarat
-        |--------------------------------------------------------------------------
-        */
+    |--------------------------------------------------------------------------
+    | Cari pegawai berdasarkan absensi yang memenuhi syarat
+    |--------------------------------------------------------------------------
+    */
 
         $absensis = Absensi::query()
             ->with('pegawai.jabatan')
@@ -1121,10 +1147,10 @@ class KeuanganProyekController extends Controller
             ->get();
 
         /*
-        |--------------------------------------------------------------------------
-        | Ambil pegawai unik
-        |--------------------------------------------------------------------------
-        */
+    |--------------------------------------------------------------------------
+    | Ambil pegawai unik
+    |--------------------------------------------------------------------------
+    */
 
         $pegawaiIds = $absensis
             ->pluck('pegawai_id')
@@ -1188,16 +1214,43 @@ class KeuanganProyekController extends Controller
             ];
         }
 
+        /*
+    |--------------------------------------------------------------------------
+    | Tentukan halaman asal Payroll
+    |--------------------------------------------------------------------------
+    |
+    | from=keuangan : kembali ke halaman Keuangan Proyek
+    | from=sidebar   : kembali ke daftar Payroll
+    |
+    */
+
+        $source = $request->query('from') === 'keuangan'
+            ? 'keuangan'
+            : 'sidebar';
+
+        $returnUrl = $source === 'keuangan'
+            ? route('proyek.keuangan', $proyek->id)
+            : route('payroll.index');
+
+        /*
+    |--------------------------------------------------------------------------
+    | Tampilkan halaman Payroll
+    |--------------------------------------------------------------------------
+    */
+
         return view(
             'admin.payroll',
             compact(
                 'proyek',
                 'rekapGaji',
                 'startDate',
-                'endDate'
+                'endDate',
+                'source',
+                'returnUrl'
             )
         );
     }
+
 
     /*
     |--------------------------------------------------------------------------
