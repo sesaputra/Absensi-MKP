@@ -140,87 +140,129 @@
 </div>
 
 <!-- SCRIPT KAMERA & GPS -->
-<script>
-    // 1. Tangani Submit dengan SweetAlert
-    document.getElementById('formAbsenPagi').addEventListener('submit', function(e) {
-        e.preventDefault(); // Hentikan submit langsung
 
-        Swal.fire({
-            title: 'Kirim Absensi Pagi?',
-            text: "Pastikan foto briefing dan lokasi sudah akurat.",
-            icon: 'question',
-            showCancelButton: true,
-            confirmButtonColor: '#0c2340', // Warna navy brand Anda
-            cancelButtonColor: '#64748b',
-            confirmButtonText: 'Ya, Kirim Absensi',
-            cancelButtonText: 'Batal'
-        }).then((result) => {
-            if (result.isConfirmed) {
-                this.submit(); // Lanjutkan proses submit form
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+
+    // ==========================================
+    // 1. KONFIRMASI PENGIRIMAN ABSENSI
+    // ==========================================
+
+    const formAbsen = document.getElementById('formAbsenPagi');
+
+    if (formAbsen) {
+        formAbsen.addEventListener('submit', function (e) {
+            e.preventDefault();
+
+            const form = this;
+
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: 'Kirim Absensi Pagi?',
+                    text: 'Pastikan foto briefing dan lokasi sudah akurat.',
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonColor: '#0c2340',
+                    cancelButtonColor: '#64748b',
+                    confirmButtonText: 'Ya, Kirim Absensi',
+                    cancelButtonText: 'Batal'
+                }).then((result) => {
+                    if (result.isConfirmed) {
+                        form.submit();
+                    }
+                });
+            } else {
+                // Fallback jika SweetAlert2 tidak tersedia
+                if (confirm('Apakah Anda yakin ingin mengirim absensi pagi?')) {
+                    form.submit();
+                }
             }
         });
-    });
-    // 1. Dapatkan GPS
-    window.onload = function() {
-        const lokasiTeks = document.getElementById("lokasiTeks");
-        if (navigator.geolocation) {
-            navigator.geolocation.getCurrentPosition(
-                function(position) {
-                    document.getElementById("inputLatitude").value = position.coords.latitude;
-                    document.getElementById("inputLongitude").value = position.coords.longitude;
-                    lokasiTeks.innerHTML = `<span class="text-emerald-600">LOKASI TERKUNCI: ${position.coords.latitude.toFixed(5)}, ${position.coords.longitude.toFixed(5)}</span>`;
-                },
-                function(error) {
-                    lokasiTeks.innerHTML = `<span class="text-rose-600">LOKASI DITOLAK. WAJIB DIIZINKAN!</span>`;
-                    document.getElementById("btnSubmit").disabled = true;
-                    document.getElementById("btnSubmit").classList.add('opacity-50', 'cursor-not-allowed');
-                }, {
-                    enableHighAccuracy: true
+    }
+
+    // ==========================================
+    // 2. MENDAPATKAN LOKASI GPS
+    // ==========================================
+
+    const lokasiTeks = document.getElementById('lokasiTeks');
+    const btnSubmit = document.getElementById('btnSubmit');
+
+    if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+            function (position) {
+                document.getElementById('inputLatitude').value =
+                    position.coords.latitude;
+
+                document.getElementById('inputLongitude').value =
+                    position.coords.longitude;
+
+                lokasiTeks.innerHTML =
+                    `<span class="text-emerald-600">
+                        LOKASI TERKUNCI:
+                        ${position.coords.latitude.toFixed(5)},
+                        ${position.coords.longitude.toFixed(5)}
+                    </span>`;
+            },
+            function (error) {
+                console.error('GPS Error:', error.message);
+
+                lokasiTeks.innerHTML =
+                    '<span class="text-rose-600">GAGAL MENDAPATKAN LOKASI GPS</span>';
+
+                if (btnSubmit) {
+                    btnSubmit.disabled = true;
+                    btnSubmit.classList.add(
+                        'opacity-50',
+                        'cursor-not-allowed'
+                    );
                 }
-            );
-        }
-    };
+            },
+            {
+                enableHighAccuracy: true,
+                timeout: 15000,
+                maximumAge: 0
+            }
+        );
+    } else {
+        lokasiTeks.textContent = 'BROWSER TIDAK MENDUKUNG GPS';
+    }
 
-    // 2. Sensor Waktu Jepret Kamera
-    document.getElementById('fotoPagiInput').addEventListener('change', function(event) {
-        const teksWaktuTampil = document.getElementById('waktuAmbilTeks');
-        const inputWaktuHidden = document.getElementById('inputWaktu');
+    // ==========================================
+    // 3. MENCATAT WAKTU PENGAMBILAN FOTO
+    // ==========================================
 
-        if (this.files && this.files.length > 0) {
-            const waktuJepret = new Date();
-            const tahun = waktuJepret.getFullYear();
-            const bulan = String(waktuJepret.getMonth() + 1).padStart(2, '0');
-            const hari = String(waktuJepret.getDate()).padStart(2, '0');
-            const jam = String(waktuJepret.getHours()).padStart(2, '0');
-            const menit = String(waktuJepret.getMinutes()).padStart(2, '0');
-            const detik = String(waktuJepret.getSeconds()).padStart(2, '0');
+    const fotoInput = document.getElementById('fotoPagiInput');
 
-            inputWaktuHidden.value = `${tahun}-${bulan}-${hari} ${jam}:${menit}:${detik}`;
-            teksWaktuTampil.innerHTML = `<span class="text-emerald-600">DIFOTO PADA: ${jam}:${menit}:${detik} WITA</span>`;
-        } else {
-            inputWaktuHidden.value = "";
-            teksWaktuTampil.innerHTML = "WAKTU JEPRET: MENUNGGU FOTO";
-        }
-    });
+    if (fotoInput) {
+        fotoInput.addEventListener('change', function () {
+            const teksWaktu = document.getElementById('waktuAmbilTeks');
+            const inputWaktu = document.getElementById('inputWaktu');
 
-    // 4. NOTIFIKASI SUCCESS/ERROR (Sama seperti sebelumnya)
-    @if(session('success'))
-    Swal.fire({
-        icon: 'success',
-        title: 'Berhasil!',
-        text: "{{ session('success') }}",
-        confirmButtonColor: '#0c2340',
-        timer: 3000
-    });
-    @endif
+            if (this.files && this.files.length > 0) {
+                const waktu = new Date();
 
-    @if(session('error'))
-    Swal.fire({
-        icon: 'error',
-        title: 'Oops...',
-        text: "{{ session('error') }}",
-        confirmButtonColor: '#d33'
-    });
-    @endif
+                const tahun = waktu.getFullYear();
+                const bulan = String(waktu.getMonth() + 1).padStart(2, '0');
+                const hari = String(waktu.getDate()).padStart(2, '0');
+                const jam = String(waktu.getHours()).padStart(2, '0');
+                const menit = String(waktu.getMinutes()).padStart(2, '0');
+                const detik = String(waktu.getSeconds()).padStart(2, '0');
+
+                inputWaktu.value =
+                    `${tahun}-${bulan}-${hari} ${jam}:${menit}:${detik}`;
+
+                teksWaktu.innerHTML =
+                    `<span class="text-emerald-600">
+                        DIFOTO PADA: ${jam}:${menit}:${detik} WITA
+                    </span>`;
+            } else {
+                inputWaktu.value = '';
+                teksWaktu.textContent = 'WAKTU JEPRET: MENUNGGU FOTO';
+            }
+        });
+    }
+
+});
 </script>
+
 @endsection

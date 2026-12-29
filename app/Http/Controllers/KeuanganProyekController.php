@@ -378,6 +378,247 @@ class KeuanganProyekController extends Controller
         );
     }
 
+
+
+    public function indexGlobal(Request $request): View
+    {
+        $this->authorizeAdmin();
+
+        // =====================================================
+        // FILTER PENCARIAN, STATUS, DAN KONDISI DANA
+        // =====================================================
+
+        $keyword = trim($request->query('search', ''));
+        $status = $request->query('status');
+        $kondisiDana = $request->query('kondisi_dana');
+
+        $statusValid = [
+            'Akan Dimulai',
+            'Berjalan',
+            'Ditunda',
+            'Selesai',
+        ];
+
+        if (!in_array($status, $statusValid, true)) {
+            $status = null;
+        }
+
+        $kondisiDanaValid = [
+            'Kritis',
+            'Menipis',
+            'Aman',
+        ];
+
+        if (!in_array($kondisiDana, $kondisiDanaValid, true)) {
+            $kondisiDana = null;
+        }
+
+        // =====================================================
+        // QUERY PROYEK DAN TOTAL TRANSAKSI
+        // =====================================================
+
+        $query = Proyek::query()
+            ->withSum([
+                'keuangans as total_pemasukan' => function ($query) {
+                    $query->where('tipe', 'Pemasukan');
+                },
+            ], 'nominal')
+            ->withSum([
+                'keuangans as total_pengeluaran' => function ($query) {
+                    $query->where('tipe', 'Pengeluaran');
+                },
+            ], 'nominal');
+
+        if ($keyword !== '') {
+            $query->where('nama_proyek', 'like', "%{$keyword}%");
+        }
+
+        if ($status) {
+            $query->where('status', $status);
+        }
+
+        $proyeks = $query
+            ->orderByRaw("
+            CASE status
+                WHEN 'Berjalan' THEN 1
+                WHEN 'Akan Dimulai' THEN 2
+                WHEN 'Ditunda' THEN 3
+                WHEN 'Selesai' THEN 4
+                ELSE 5
+            END
+        ")
+            ->orderBy('nama_proyek')
+            ->get();
+
+        // =====================================================
+        // PERHITUNGAN DAN ANALISIS KEUANGAN SETIAP PROYEK
+        // =====================================================
+
+        foreach ($proyeks as $proyek) {
+            $rab = max(0, (float) $proyek->anggaran);
+            $pemasukan = (float) ($proyek->total_pemasukan ?? 0);
+            $pengeluaran = (float) ($proyek->total_pengeluaran ?? 0);
+
+            // -------------------------------------------------
+            // PERHITUNGAN DANA
+            // -------------------------------------------------
+
+            $sisaDana = $pemasukan - $pengeluaran;
+
+            $danaBelumDiterima = max(0, $rab - $pemasukan);
+
+            // -------------------------------------------------
+            // PERSENTASE KEUANGAN
+            // -------------------------------------------------
+
+            $persentasePencairan = $rab > 0
+                ? ($pemasukan / $rab) * 100
+                : 0;
+
+            $persentasePengeluaran = $rab > 0
+                ? ($pengeluaran / $rab) * 100
+                : 0;
+
+            // -------------------------------------------------
+            // STATUS KONDISI KAS
+            // -------------------------------------------------
+
+            if ($sisaDana < 5000000) {
+                $statusDana = 'Kritis';
+            } elseif ($sisaDana < 20000000) {
+                $statusDana = 'Menipis';
+            } else {
+                $statusDana = 'Aman';
+            }
+
+            // -------------------------------------------------
+            // STATUS PENCAIRAN DANA
+            // -------------------------------------------------
+
+            if ($rab <= 0) {
+                $statusPencairan = 'Belum Ditentukan';
+            } elseif ($pemasukan < $rab) {
+                $statusPencairan = 'Belum Penuh';
+            } elseif ($pemasukan > $rab) {
+                $statusPencairan = 'Melebihi RAB';
+            } else {
+                $statusPencairan = 'Sudah Diterima';
+            }
+
+            // -------------------------------------------------
+            // SIMPAN HASIL PERHITUNGAN KE MODEL
+            // -------------------------------------------------
+
+            $proyek->total_anggaran = $rab;
+            $proyek->total_pemasukan = $pemasukan;
+            $proyek->total_pengeluaran = $pengeluaran;
+
+            $proyek->sisa_dana_tersedia = $sisaDana;
+            $proyek->dana_belum_diterima = $danaBelumDiterima;
+
+            $proyek->persentase_pencairan = $persentasePencairan;
+            $proyek->persentase_pengeluaran = $persentasePengeluaran;
+
+            $proyek->progress_pencairan = min(
+                max($persentasePencairan, 0),
+                100
+            );
+
+            $proyek->progress_pengeluaran = min(
+                max($persentasePengeluaran, 0),
+                100
+            );
+
+            $proyek->status_dana = $statusDana;
+            $proyek->status_pencairan = $statusPencairan;
+        }
+
+        // =====================================================
+        // RINGKASAN SELURUH PROYEK
+        // =====================================================
+
+        // Ringkasan dihitung sebelum filter kondisi dana
+        // agar nilainya tidak berubah ketika filter kondisi dipilih.
+
+        $ringkasan = [
+            'total_proyek' => $proyeks->count(),
+
+            'total_anggaran' => $proyeks->sum('total_anggaran'),
+
+            'total_pemasukan' => $proyeks->sum('total_pemasukan'),
+
+            'total_pengeluaran' => $proyeks->sum('total_pengeluaran'),
+
+            'sisa_dana' => $proyeks->sum('sisa_dana_tersedia'),
+
+            'dana_belum_diterima' => $proyeks->sum('dana_belum_diterima'),
+
+            'jumlah_dana_kritis' => $proyeks
+                ->where('status_dana', 'Kritis')
+                ->count(),
+
+            'jumlah_dana_menipis' => $proyeks
+                ->where('status_dana', 'Menipis')
+                ->count(),
+
+            'jumlah_dana_aman' => $proyeks
+                ->where('status_dana', 'Aman')
+                ->count(),
+
+            'jumlah_pencairan_belum_penuh' => $proyeks
+                ->where('status_pencairan', 'Belum Penuh')
+                ->count(),
+        ];
+
+        // =====================================================
+        // FILTER KONDISI DANA
+        // =====================================================
+
+        if ($kondisiDana !== null) {
+            $proyeks = $proyeks
+                ->where('status_dana', $kondisiDana)
+                ->values();
+        }
+
+        // =====================================================
+        // PRIORITAS URUTAN KONDISI KEUANGAN
+        // =====================================================
+
+        $prioritasDana = [
+            'Kritis' => 1,
+            'Menipis' => 2,
+            'Aman' => 3,
+        ];
+
+        $proyeks = $proyeks
+            ->sortBy(function ($proyek) use ($prioritasDana) {
+                return $prioritasDana[$proyek->status_dana] ?? 4;
+            })
+            ->values();
+
+        // =====================================================
+        // JUMLAH PROYEK BERDASARKAN STATUS
+        // =====================================================
+
+        $jumlahStatus = Proyek::query()
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        // =====================================================
+        // RETURN VIEW
+        // =====================================================
+
+        return view('admin.keuangan-proyek-index', compact(
+            'proyeks',
+            'ringkasan',
+            'keyword',
+            'jumlahStatus',
+            'kondisiDana'
+        ));
+    }
+
+
     /*
     |--------------------------------------------------------------------------
     | KEUANGAN PROYEK

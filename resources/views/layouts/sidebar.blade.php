@@ -1,4 +1,3 @@
-
 <aside
     id="admin-sidebar"
     class="fixed inset-y-0 left-0 z-[60] flex h-dvh w-64 shrink-0
@@ -73,7 +72,7 @@
         <a
             href="{{ url('/dashboard') }}"
             @if(request()->is('dashboard'))
-                aria-current="page"
+            aria-current="page"
             @endif
             class="group relative flex items-center gap-3 overflow-hidden rounded-xl px-3.5 py-3 text-[13px] font-medium transition-all duration-200
             {{ request()->is('dashboard')
@@ -81,7 +80,7 @@
                 : 'text-slate-400 hover:bg-white/[0.045] hover:text-slate-100' }}">
 
             @if(request()->is('dashboard'))
-                <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
+            <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
             @endif
 
             <svg
@@ -93,16 +92,16 @@
                 stroke="currentColor"
                 viewBox="0 0 24 24"
                 aria-hidden="true">
-                <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" stroke-width="1.7"/>
-                <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" stroke-width="1.7"/>
-                <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" stroke-width="1.7"/>
-                <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" stroke-width="1.7"/>
+                <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" stroke-width="1.7" />
+                <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" stroke-width="1.7" />
+                <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" stroke-width="1.7" />
+                <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" stroke-width="1.7" />
             </svg>
 
             <span>Dashboard</span>
 
             @if(request()->is('dashboard'))
-                <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+            <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
             @endif
         </a>
 
@@ -110,7 +109,7 @@
         <a
             href="{{ url('/manajemen-pegawai') }}"
             @if(request()->is('manajemen-pegawai*'))
-                aria-current="page"
+            aria-current="page"
             @endif
             class="group relative flex items-center gap-3 overflow-hidden rounded-xl px-3.5 py-3 text-[13px] font-medium transition-all duration-200
             {{ request()->is('manajemen-pegawai*')
@@ -118,7 +117,7 @@
                 : 'text-slate-400 hover:bg-white/[0.045] hover:text-slate-100' }}">
 
             @if(request()->is('manajemen-pegawai*'))
-                <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
+            <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
             @endif
 
             <svg
@@ -134,13 +133,13 @@
                     stroke-linecap="round"
                     stroke-linejoin="round"
                     stroke-width="1.7"
-                    d="M16 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2m12-13a4 4 0 11-8 0 4 4 0 018 0zm2 3a4 4 0 010 7m4 3v-2a4 4 0 00-3-3.87"/>
+                    d="M16 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2m12-13a4 4 0 11-8 0 4 4 0 018 0zm2 3a4 4 0 010 7m4 3v-2a4 4 0 00-3-3.87" />
             </svg>
 
             <span>Manajemen Pegawai</span>
 
             @if(request()->is('manajemen-pegawai*'))
-                <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+            <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
             @endif
         </a>
 
@@ -148,7 +147,7 @@
         <a
             href="{{ url('/manajemen-absensi') }}"
             @if(request()->is('manajemen-absensi*'))
-                aria-current="page"
+            aria-current="page"
             @endif
             class="group relative flex items-center gap-3 overflow-hidden rounded-xl px-3.5 py-3 text-[13px] font-medium transition-all duration-200
             {{ request()->is('manajemen-absensi*')
@@ -156,7 +155,7 @@
                 : 'text-slate-400 hover:bg-white/[0.045] hover:text-slate-100' }}">
 
             @if(request()->is('manajemen-absensi*'))
-                <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
+            <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
             @endif
 
             <svg
@@ -168,18 +167,64 @@
                 stroke="currentColor"
                 viewBox="0 0 24 24"
                 aria-hidden="true">
-                <rect x="4" y="5" width="16" height="16" rx="2" stroke-width="1.7"/>
+                <rect x="4" y="5" width="16" height="16" rx="2" stroke-width="1.7" />
                 <path
                     d="M8 3v4m8-4v4M4 10h16m-11 5 2 2 4-4"
                     stroke-linecap="round"
                     stroke-linejoin="round"
-                    stroke-width="1.7"/>
+                    stroke-width="1.7" />
             </svg>
 
             <span>Manajemen Absensi</span>
 
             @if(request()->is('manajemen-absensi*'))
-                <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+            <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+            @endif
+        </a>
+
+        {{-- LAPORAN HARIAN --}}
+        <a
+            href="{{ route('laporan-harian.index') }}"
+            @if(request()->is('laporan-harian*'))
+            aria-current="page"
+            @endif
+            class="group relative flex items-center gap-3 overflow-hidden rounded-xl px-3.5 py-3 text-[13px] font-medium transition-all duration-200
+            {{ request()->is('laporan-harian*')
+        ? 'bg-white/[0.09] text-white shadow-sm ring-1 ring-inset ring-white/[0.06]'
+        : 'text-slate-400 hover:bg-white/[0.045] hover:text-slate-100' }}">
+
+            @if(request()->is('laporan-harian*'))
+            <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
+            @endif
+
+            <svg
+                class="h-[19px] w-[19px] shrink-0 transition-colors duration-200
+        {{ request()->is('laporan-harian*')
+            ? 'text-amber-400'
+            : 'text-slate-500 group-hover:text-slate-300' }}"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+                aria-hidden="true">
+
+                <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.7"
+                    d="M8 4h8l4 4v12H4V4h4z" />
+
+                <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.7"
+                    d="M8 12h8M8 16h8M8 8h3" />
+
+            </svg>
+
+            <span>Laporan Harian</span>
+
+            @if(request()->is('laporan-harian*'))
+            <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
             @endif
         </a>
 
@@ -187,7 +232,7 @@
         <a
             href="{{ route('proyek.index') }}"
             @if(request()->is('manajemen-proyek*', 'proyek', 'proyek/*'))
-                aria-current="page"
+            aria-current="page"
             @endif
             class="group relative flex items-center gap-3 overflow-hidden rounded-xl px-3.5 py-3 text-[13px] font-medium transition-all duration-200
             {{ request()->is('manajemen-proyek*', 'proyek', 'proyek/*')
@@ -195,7 +240,7 @@
                 : 'text-slate-400 hover:bg-white/[0.045] hover:text-slate-100' }}">
 
             @if(request()->is('manajemen-proyek*', 'proyek', 'proyek/*'))
-                <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
+            <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
             @endif
 
             <svg
@@ -211,16 +256,17 @@
                     stroke-linecap="round"
                     stroke-linejoin="round"
                     stroke-width="1.7"
-                    d="M3 21h18M5 21V5a2 2 0 012-2h10a2 2 0 012 2v16M9 7h2m2 0h2M9 11h2m2 0h2M9 15h2m2 0h2M10 21v-3a2 2 0 014 0v3"/>
+                    d="M3 21h18M5 21V5a2 2 0 012-2h10a2 2 0 012 2v16M9 7h2m2 0h2M9 11h2m2 0h2M9 15h2m2 0h2M10 21v-3a2 2 0 014 0v3" />
             </svg>
 
             <span>Manajemen Proyek</span>
 
             @if(request()->is('manajemen-proyek*', 'proyek', 'proyek/*'))
-                <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+            <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
             @endif
         </a>
 
+        
         {{-- =====================================================
             KEUANGAN (KHUSUS SUPER ADMIN)
         ====================================================== --}}
@@ -232,24 +278,63 @@
                 </p>
             </div>
 
-            {{-- PAYROLL --}}
+            {{-- KEUANGAN PROYEK --}}
             <a
-                href="{{ route('payroll.index') }}"
-                @if(request()->is('payroll*'))
+                href="{{ route('keuangan.index') }}"
+                @if(request()->routeIs('keuangan.*', 'proyek.keuangan'))
                     aria-current="page"
                 @endif
                 class="group relative flex items-center gap-3 overflow-hidden rounded-xl px-3.5 py-3 text-[13px] font-medium transition-all duration-200
-                {{ request()->is('payroll*')
+                {{ request()->routeIs('keuangan.*', 'proyek.keuangan')
                     ? 'bg-white/[0.09] text-white shadow-sm ring-1 ring-inset ring-white/[0.06]'
                     : 'text-slate-400 hover:bg-white/[0.045] hover:text-slate-100' }}">
 
-                @if(request()->is('payroll*'))
+                @if(request()->routeIs('keuangan.*', 'proyek.keuangan'))
                     <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
                 @endif
 
                 <svg
                     class="h-[19px] w-[19px] shrink-0 transition-colors duration-200
-                    {{ request()->is('payroll*')
+                    {{ request()->routeIs('keuangan.*', 'proyek.keuangan')
+                        ? 'text-amber-400'
+                        : 'text-slate-500 group-hover:text-slate-300' }}"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true">
+
+                    <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="1.7"
+                        d="M3 3v18h18M7 14l4-4 4 4 6-7" />
+                </svg>
+
+                <span>Keuangan Proyek</span>
+
+                @if(request()->routeIs('keuangan.*', 'proyek.keuangan'))
+                    <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+                @endif
+            </a>
+
+            {{-- PAYROLL --}}
+            <a
+                href="{{ route('payroll.index') }}"
+                @if(request()->routeIs('payroll.*', 'proyek.payroll'))
+                    aria-current="page"
+                @endif
+                class="group relative flex items-center gap-3 overflow-hidden rounded-xl px-3.5 py-3 text-[13px] font-medium transition-all duration-200
+                {{ request()->routeIs('payroll.*', 'proyek.payroll')
+                    ? 'bg-white/[0.09] text-white shadow-sm ring-1 ring-inset ring-white/[0.06]'
+                    : 'text-slate-400 hover:bg-white/[0.045] hover:text-slate-100' }}">
+
+                @if(request()->routeIs('payroll.*', 'proyek.payroll'))
+                    <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
+                @endif
+
+                <svg
+                    class="h-[19px] w-[19px] shrink-0 transition-colors duration-200
+                    {{ request()->routeIs('payroll.*', 'proyek.payroll')
                         ? 'text-amber-400'
                         : 'text-slate-500 group-hover:text-slate-300' }}"
                     fill="none"
@@ -263,23 +348,23 @@
                         width="18"
                         height="14"
                         rx="2"
-                        stroke-width="1.7"/>
+                        stroke-width="1.7" />
 
                     <path
                         d="M3 10h18M7 15h3"
                         stroke-linecap="round"
                         stroke-linejoin="round"
-                        stroke-width="1.7"/>
+                        stroke-width="1.7" />
 
                     <path
                         d="M7 6V4.5A1.5 1.5 0 018.5 3h7A1.5 1.5 0 0117 4.5V6"
                         stroke-linecap="round"
-                        stroke-width="1.7"/>
+                        stroke-width="1.7" />
                 </svg>
 
                 <span>Payroll</span>
 
-                @if(request()->is('payroll*'))
+                @if(request()->routeIs('payroll.*', 'proyek.payroll'))
                     <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
                 @endif
             </a>
@@ -303,12 +388,12 @@
                         stroke-linecap="round"
                         stroke-linejoin="round"
                         stroke-width="1.7"
-                        d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/>
+                        d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z" />
                     <path
                         d="M9 12l2 2 4-4"
                         stroke-linecap="round"
                         stroke-linejoin="round"
-                        stroke-width="1.7"/>
+                        stroke-width="1.7" />
                 </svg>
             </div>
 

@@ -147,4 +147,104 @@ class LaporanHarianController extends Controller
             'selectedMonth'
         ));
     }
+
+    
+public function indexGlobal(Request $request)
+{
+    $data = $request->validate([
+        'proyek_id' => 'nullable|integer|exists:proyeks,id',
+        'bulan' => 'nullable|date_format:Y-m',
+        'search' => 'nullable|string|max:100',
+    ]);
+
+    // Daftar proyek untuk dropdown filter.
+    $daftarProyek = Proyek::query()
+        ->whereIn('id', function ($query) {
+            $query->select('proyek_id')
+                ->from('laporan_harians')
+                ->whereNotNull('proyek_id')
+                ->distinct();
+        })
+        ->orderBy('nama_proyek')
+        ->get(['id', 'nama_proyek']);
+
+    // Query laporan.
+    $query = LaporanHarian::query();
+
+    if (!empty($data['proyek_id'])) {
+        $query->where('proyek_id', $data['proyek_id']);
+    }
+
+    if (!empty($data['bulan'])) {
+        $awalBulan = Carbon::createFromFormat('Y-m', $data['bulan'])
+            ->startOfMonth();
+
+        $akhirBulan = $awalBulan->copy()->endOfMonth();
+
+        $query->whereBetween('tanggal', [
+            $awalBulan->toDateString(),
+            $akhirBulan->toDateString(),
+        ]);
+    }
+
+    // Ringkasan laporan berdasarkan proyek.
+    $ringkasanLaporan = $query
+        ->select('proyek_id')
+        ->selectRaw('COUNT(*) as total_laporan')
+        ->selectRaw("
+            SUM(
+                CASE WHEN status_validasi = 'Menunggu Persetujuan'
+                THEN 1 ELSE 0 END
+            ) as jumlah_menunggu
+        ")
+        ->selectRaw("
+            SUM(
+                CASE WHEN status_validasi = 'Disetujui'
+                THEN 1 ELSE 0 END
+            ) as jumlah_disetujui
+        ")
+        ->selectRaw("
+            SUM(
+                CASE WHEN status_validasi = 'Ditolak'
+                THEN 1 ELSE 0 END
+            ) as jumlah_ditolak
+        ")
+        ->groupBy('proyek_id')
+        ->get()
+        ->keyBy('proyek_id');
+
+    // Ambil proyek yang memiliki laporan sesuai filter.
+    $proyeksQuery = Proyek::query()
+        ->whereIn('id', $ringkasanLaporan->keys());
+
+    // Pencarian nama proyek.
+    if (!empty($data['search'])) {
+        $proyeksQuery->where(
+            'nama_proyek',
+            'like',
+            '%' . $data['search'] . '%'
+        );
+    }
+
+    $proyeks = $proyeksQuery
+        ->orderBy('nama_proyek')
+        ->get(['id', 'nama_proyek'])
+        ->map(function ($proyek) use ($ringkasanLaporan) {
+            $statistik = $ringkasanLaporan->get($proyek->id);
+
+            $proyek->total_laporan = (int) $statistik->total_laporan;
+            $proyek->jumlah_menunggu = (int) $statistik->jumlah_menunggu;
+            $proyek->jumlah_disetujui = (int) $statistik->jumlah_disetujui;
+            $proyek->jumlah_ditolak = (int) $statistik->jumlah_ditolak;
+
+            return $proyek;
+        });
+
+    return view('admin.laporan-harian-index', compact(
+        'proyeks',
+        'daftarProyek',
+        'data'
+    ));
+}
+
 }

@@ -189,6 +189,12 @@ Route::middleware('auth')->group(function () {
             '/manajemen-proyek/detail/{proyek}/remove/{pegawai}',
             [ProyekController::class, 'removePegawai']
         )->name('proyek.remove');
+
+        // Laporan Harian Global
+        Route::get(
+            '/laporan-harian',
+            [LaporanHarianController::class, 'indexGlobal']
+        )->name('laporan-harian.index');
     });
 
 
@@ -251,6 +257,9 @@ Route::middleware('auth')->group(function () {
             '/admin/proyek/{proyek}/payroll/bayar',
             [KeuanganProyekController::class, 'payrollStore']
         )->name('proyek.payroll.store');
+
+        Route::get('/keuangan', [KeuanganProyekController::class, 'indexGlobal'])
+            ->name('keuangan.index');
 
         Route::get(
             '/admin/proyek/{proyek}/keuangan',
