@@ -2,13 +2,16 @@
 FROM composer:2.8 AS vendor
 WORKDIR /app
 COPY composer.json composer.lock ./
-# Install deps from the lock file first so this layer only busts when the lock changes
+# Install deps from the lock file first so this layer only busts when the lock changes.
+# ext-gd is provided by the runtime stage below; the composer image does not ship it,
+# and we only install packages here (no scripts), so ignore that platform requirement.
 RUN composer install \
     --no-dev \
     --no-interaction \
     --no-scripts \
     --prefer-dist \
-    --no-autoloader
+    --no-autoloader \
+    --ignore-platform-req=ext-gd
 COPY . .
 # Optimized authoritative autoloader for the code copied above
 RUN composer dump-autoload --optimize --no-dev --classmap-authoritative
