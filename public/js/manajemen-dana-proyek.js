@@ -1,3 +1,4 @@
+
 document.addEventListener('DOMContentLoaded', () => {
 
     // =====================================================
@@ -13,7 +14,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function formatRupiah(angka) {
         const nilai = Number(angka) || 0;
-
         return new Intl.NumberFormat('id-ID').format(nilai);
     }
 
@@ -40,7 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
     // =====================================================
-    // MODAL — HELPER
+    // HELPER — MODAL
     // =====================================================
 
     function bukaModal(modalId) {
@@ -51,15 +51,13 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        // Tutup modal lain yang sedang terbuka
-        document.querySelectorAll('[data-modal="true"]')
-            .forEach(modalLain => {
-                if (modalLain.id !== modalId) {
-                    modalLain.classList.add('hidden');
-                    modalLain.classList.remove('flex');
-                    modalLain.setAttribute('aria-hidden', 'true');
-                }
-            });
+        document.querySelectorAll('[data-modal="true"]').forEach(modalLain => {
+            if (modalLain.id !== modalId) {
+                modalLain.classList.add('hidden');
+                modalLain.classList.remove('flex');
+                modalLain.setAttribute('aria-hidden', 'true');
+            }
+        });
 
         modal.classList.remove('hidden');
         modal.classList.add('flex');
@@ -80,7 +78,6 @@ document.addEventListener('DOMContentLoaded', () => {
         modal.classList.remove('flex');
         modal.setAttribute('aria-hidden', 'true');
 
-        // Cek apakah masih ada modal lain yang terbuka
         const masihAdaModal = document.querySelector(
             '[data-modal="true"]:not(.hidden)'
         );
@@ -105,7 +102,98 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
     // =====================================================
-    // MODAL — BIAYA LAPANGAN
+    // MODAL — PIUTANG
+    // =====================================================
+
+    window.bukaModalPiutang = function () {
+        bukaModal('modalCatatPiutang');
+    };
+
+    window.tutupModalPiutang = function () {
+        tutupModal('modalCatatPiutang');
+    };
+
+
+    // =====================================================
+    // MODAL — PEMBAYARAN PIUTANG
+    // =====================================================
+
+    window.bukaModalPembayaranPiutang = function (button) {
+        if (!button) {
+            return;
+        }
+
+        const piutangId = button.dataset.piutangId;
+        const sisaPiutang = Number(button.dataset.sisa) || 0;
+
+        const inputPiutangId = document.getElementById(
+            'inputPembayaranPiutangId'
+        );
+
+        const inputNominal = document.getElementById(
+            'inputNominalPembayaranPiutang'
+        );
+
+        const teksSisa = document.getElementById(
+            'teksSisaPiutang'
+        );
+
+        if (!piutangId || !inputPiutangId || !inputNominal || !teksSisa) {
+            tampilkanError(
+                'Data piutang tidak lengkap. Silakan muat ulang halaman.'
+            );
+            return;
+        }
+
+        if (sisaPiutang <= 0) {
+            tampilkanError(
+                'Piutang ini sudah lunas dan tidak memiliki sisa tagihan.'
+            );
+            return;
+        }
+
+        inputPiutangId.value = piutangId;
+        inputNominal.value = '';
+        inputNominal.max = sisaPiutang;
+
+        teksSisa.textContent = 'Rp ' + formatRupiah(sisaPiutang);
+
+        // Reset form pembayaran setiap kali modal dibuka.
+        const modal = document.getElementById('modalPembayaranPiutang');
+        const form = modal?.querySelector('form');
+
+        if (form) {
+            form.querySelectorAll('[data-metode-pembayaran]').forEach(select => {
+                select.value = 'Cash';
+                select.dispatchEvent(new Event('change'));
+            });
+
+            const namaPihak = form.querySelector('[data-nama-pihak]');
+
+            if (namaPihak) {
+                namaPihak.value = '';
+            }
+
+            const keterangan = form.querySelector('[name="keterangan"]');
+
+            if (keterangan) {
+                keterangan.value = '';
+            }
+        }
+
+        bukaModal('modalPembayaranPiutang');
+
+        inputNominal.focus();
+    };
+
+
+    window.tutupModalPembayaranPiutang = function () {
+        tutupModal('modalPembayaranPiutang');
+    };
+
+
+    // =====================================================
+    // MODAL — PENGELUARAN
     // =====================================================
 
     window.bukaModalPengeluaran = function () {
@@ -144,76 +232,285 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
     // =====================================================
+    // METODE PEMBAYARAN — CASH / TRANSFER
+    // =====================================================
+
+    function aturFieldNamaPihak(select) {
+        const form = select.closest('form');
+
+        if (!form) {
+            return;
+        }
+
+        const wrapper = form.querySelector(
+            '[data-nama-pihak-wrapper]'
+        );
+
+        const inputNama = form.querySelector(
+            '[data-nama-pihak]'
+        );
+
+        if (!wrapper || !inputNama) {
+            return;
+        }
+
+        const menggunakanTransfer = select.value === 'Transfer';
+
+        wrapper.classList.toggle('hidden', !menggunakanTransfer);
+
+        inputNama.required = menggunakanTransfer;
+
+        if (!menggunakanTransfer) {
+            inputNama.value = '';
+        }
+    }
+
+
+    document.querySelectorAll('[data-metode-pembayaran]').forEach(select => {
+
+        select.addEventListener('change', () => {
+            aturFieldNamaPihak(select);
+        });
+
+        // Atur kondisi awal.
+        aturFieldNamaPihak(select);
+    });
+
+
+    // =====================================================
+    // VALIDASI PEMBAYARAN PIUTANG
+    // =====================================================
+
+    const formPembayaranPiutang = document.querySelector(
+        '#modalPembayaranPiutang form'
+    );
+
+    if (formPembayaranPiutang) {
+        formPembayaranPiutang.addEventListener('submit', event => {
+
+            const inputNominal = document.getElementById(
+                'inputNominalPembayaranPiutang'
+            );
+
+            const tombolSubmit = formPembayaranPiutang.querySelector(
+                'button[type="submit"]'
+            );
+
+            const nominal = Number(inputNominal?.value) || 0;
+            const sisa = Number(inputNominal?.max) || 0;
+
+            if (nominal <= 0) {
+                event.preventDefault();
+
+                tampilkanError(
+                    'Nominal pembayaran harus lebih besar dari nol.'
+                );
+
+                return;
+            }
+
+            if (nominal > sisa) {
+                event.preventDefault();
+
+                tampilkanError(
+                    'Nominal pembayaran tidak boleh melebihi sisa piutang sebesar Rp ' +
+                    formatRupiah(sisa) + '.'
+                );
+
+                return;
+            }
+
+            if (!formPembayaranPiutang.reportValidity()) {
+                event.preventDefault();
+                return;
+            }
+
+            if (tombolSubmit) {
+                tombolSubmit.disabled = true;
+                tombolSubmit.textContent = 'Menyimpan pembayaran...';
+            }
+        });
+    }
+
+
+    // =====================================================
+    // VALIDASI NOMINAL PEMBAYARAN PIUTANG SAAT DIKETIK
+    // =====================================================
+
+    const inputNominalPembayaranPiutang = document.getElementById(
+        'inputNominalPembayaranPiutang'
+    );
+
+    if (inputNominalPembayaranPiutang) {
+        inputNominalPembayaranPiutang.addEventListener('input', () => {
+            const nominal = Number(inputNominalPembayaranPiutang.value) || 0;
+            const sisa = Number(inputNominalPembayaranPiutang.max) || 0;
+
+            inputNominalPembayaranPiutang.setCustomValidity(
+                nominal > sisa
+                    ? 'Nominal pembayaran melebihi sisa piutang.'
+                    : ''
+            );
+        });
+    }
+
+
+    
+    // =====================================================
     // MODAL — EDIT TRANSAKSI
     // =====================================================
 
-window.bukaModalEditTransaksi = function (button) {
-    const modal = document.getElementById('modalEditTransaksi');
-    const form = document.getElementById('formEditTransaksi');
+    window.bukaModalEditTransaksi = function (button) {
+        const modal = document.getElementById('modalEditTransaksi');
+        const form = document.getElementById('formEditTransaksi');
 
-    if (!modal || !form || !button) {
-        return;
-    }
+        if (!modal || !form || !button) {
+            return;
+        }
 
-    const data = button.dataset;
+        const data = button.dataset;
 
-    const tipe = document.getElementById('editTipeTransaksi');
-    const kategori = document.getElementById('editKategoriTransaksi');
-    const wrapperKategori = document.getElementById('wrapperKategoriTransaksi');
+        const tipe = document.getElementById('editTipeTransaksi');
+        const kategori = document.getElementById('editKategoriTransaksi');
 
-    // Atur URL transaksi yang akan diperbarui.
-    form.action = data.url;
+        const wrapperKategori = document.getElementById(
+            'wrapperKategoriTransaksi'
+        );
 
-    // Isi jenis transaksi.
-    tipe.value = data.tipe || '';
+        const nominal = document.getElementById(
+            'editNominalTransaksi'
+        );
 
-    if (data.tipe === 'Pemasukan') {
-        // Sembunyikan seluruh kolom kategori untuk pemasukan.
-        wrapperKategori.classList.add('hidden');
+        const tanggal = document.getElementById(
+            'editTanggalTransaksi'
+        );
 
-        // Pemasukan selalu menggunakan kategori Termin Klien.
-        kategori.value = 'Termin Klien';
-        kategori.removeAttribute('required');
-    } else {
-        // Tampilkan kolom kategori untuk pengeluaran.
-        wrapperKategori.classList.remove('hidden');
+        const keterangan = document.getElementById(
+            'editKeteranganTransaksi'
+        );
 
-        kategori.value = data.kategori || '';
-        kategori.setAttribute('required', 'required');
-    }
+        const metode = document.getElementById(
+            'editMetodePembayaran'
+        );
 
-    // Isi nominal.
-    const nominal = document.getElementById('editNominalTransaksi');
+        const bukti = document.getElementById(
+            'editBuktiTransaksi'
+        );
 
-nominal.value = data.nominal
-    ? Math.round(Number(data.nominal.replace(',', '.'))).toString()
-    : '';
+        const namaPihak = form.querySelector('[data-nama-pihak]');
 
-    // Isi tanggal.
-    document.getElementById('editTanggalTransaksi').value =
-        data.tanggal || '';
+        // URL transaksi.
+        form.action = data.url;
 
-    // Isi keterangan.
-    document.getElementById('editKeteranganTransaksi').value =
-        data.keterangan || '';
+        // Jenis transaksi.
+        tipe.value = data.tipe || '';
 
-    // Kosongkan bukti transaksi sebelumnya.
-    document.getElementById('editBuktiTransaksi').value = '';
+        if (data.tipe === 'Pemasukan') {
+            wrapperKategori.classList.add('hidden');
 
-    // Tampilkan modal.
-    bukaModal('modalEditTransaksi');
+            kategori.value = 'Termin';
+            kategori.removeAttribute('required');
+            kategori.disabled = true;
 
-    // Fokus pada field yang relevan.
-    if (data.tipe === 'Pengeluaran') {
-        kategori.focus();
-    } else {
-        document.getElementById('editNominalTransaksi').focus();
-    }
-};
+        } else {
+            wrapperKategori.classList.remove('hidden');
+
+            kategori.disabled = false;
+            kategori.value = data.kategori || '';
+            kategori.setAttribute('required', 'required');
+        }
+
+        // Nominal.
+        nominal.value = data.nominal
+            ? Math.round(Number(data.nominal.replace(',', '.'))).toString()
+            : '';
+
+        // Tanggal.
+        tanggal.value = data.tanggal || '';
+
+        // =============================================
+        // PARSING KETERANGAN DAN NAMA PIHAK
+        // =============================================
+
+        let keteranganBersih = data.keterangan || '';
+        let namaPihakLama = '';
+
+        const polaNamaPihak = /^(Pengirim|Penerima):\s*([^|]*?)(?:\s*\|\s*(.*))?$/i;
+
+        const hasilParsing = keteranganBersih.match(polaNamaPihak);
+
+        if (hasilParsing) {
+            namaPihakLama = hasilParsing[2].trim();
+            keteranganBersih = (hasilParsing[3] || '').trim();
+        }
+
+        // Tampilkan keterangan tanpa awalan Pengirim/Penerima.
+        keterangan.value = keteranganBersih;
+
+        // =============================================
+        // METODE PEMBAYARAN
+        // =============================================
+
+        if (metode) {
+            metode.value = data.metode || 'Cash';
+
+            // Perbarui tampilan field nama pihak.
+            aturFieldNamaPihak(metode);
+        }
+
+        // Isi nama pengirim atau penerima.
+        if (namaPihak) {
+            namaPihak.value = namaPihakLama;
+        }
+
+        // Bukti transaksi.
+        if (bukti) {
+            bukti.value = '';
+        }
+
+        // Buka modal.
+        bukaModal('modalEditTransaksi');
+
+        if (data.tipe === 'Pengeluaran') {
+            kategori.focus();
+        } else {
+            nominal.focus();
+        }
+    };
+
 
     window.tutupModalEditTransaksi = function () {
         tutupModal('modalEditTransaksi');
     };
+
+
+
+    // =====================================================
+    // SUBMIT — EDIT TRANSAKSI
+    // =====================================================
+
+    const formEditTransaksi = document.getElementById(
+        'formEditTransaksi'
+    );
+
+    if (formEditTransaksi) {
+        formEditTransaksi.addEventListener('submit', event => {
+
+            if (!formEditTransaksi.reportValidity()) {
+                event.preventDefault();
+                return;
+            }
+
+            const tombolSubmit = formEditTransaksi.querySelector(
+                'button[type="submit"]'
+            );
+
+            if (tombolSubmit) {
+                tombolSubmit.disabled = true;
+                tombolSubmit.textContent = 'Menyimpan perubahan...';
+            }
+        });
+    }
 
 
     // =====================================================
@@ -242,7 +539,10 @@ nominal.value = data.nominal
     // =====================================================
 
     const searchInput = document.getElementById('cariTransaksi');
-    const filterInput = document.getElementById('filterTipeTransaksi');
+
+    const filterInput = document.getElementById(
+        'filterTipeTransaksi'
+    );
 
 
     function filterBukuKas() {
@@ -251,6 +551,7 @@ nominal.value = data.nominal
         }
 
         const keyword = searchInput.value.toLowerCase().trim();
+
         const tipeFilter = filterInput.value.toLowerCase();
 
         const rows = document.querySelectorAll(
@@ -260,19 +561,14 @@ nominal.value = data.nominal
         let adaHasil = false;
 
         rows.forEach(row => {
-            const keteranganElement = row.querySelector(
-                '.cell-keterangan'
-            );
 
-            const keterangan = keteranganElement
-                ? keteranganElement.textContent.toLowerCase()
-                : '';
+            const isiBaris = row.textContent.toLowerCase();
 
             const tipe = (
                 row.getAttribute('data-tipe') || ''
             ).toLowerCase();
 
-            const cocokKeyword = keterangan.includes(keyword);
+            const cocokKeyword = isiBaris.includes(keyword);
 
             const cocokTipe =
                 tipeFilter === '' || tipe === tipeFilter;
@@ -310,29 +606,34 @@ nominal.value = data.nominal
 
 
     // =====================================================
-    // BUKTI PEMBAYARAN — REFERENSI ELEMEN
+    // BUKTI PEMBAYARAN GAJI — REFERENSI ELEMEN
     // =====================================================
 
-    const formBayarGaji =
-        document.getElementById('formBayarGaji');
+    const formBayarGaji = document.getElementById('formBayarGaji');
 
-    const inputBuktiFileGaji =
-        document.getElementById('inputBuktiFileGaji');
+    const inputBuktiFileGaji = document.getElementById(
+        'inputBuktiFileGaji'
+    );
 
-    const namaBuktiFileGaji =
-        document.getElementById('namaBuktiFileGaji');
+    const namaBuktiFileGaji = document.getElementById(
+        'namaBuktiFileGaji'
+    );
 
-    const teksNamaBuktiFileGaji =
-        document.getElementById('teksNamaBuktiFileGaji');
+    const teksNamaBuktiFileGaji = document.getElementById(
+        'teksNamaBuktiFileGaji'
+    );
 
-    const pratinjauBuktiGaji =
-        document.getElementById('pratinjauBuktiGaji');
+    const pratinjauBuktiGaji = document.getElementById(
+        'pratinjauBuktiGaji'
+    );
 
-    const gambarBuktiGaji =
-        document.getElementById('gambarBuktiGaji');
+    const gambarBuktiGaji = document.getElementById(
+        'gambarBuktiGaji'
+    );
 
-    const btnKonfirmasiGaji =
-        document.getElementById('btnKonfirmasiGaji');
+    const btnKonfirmasiGaji = document.getElementById(
+        'btnKonfirmasiGaji'
+    );
 
     let urlPratinjauBuktiGaji = null;
 
@@ -342,6 +643,7 @@ nominal.value = data.nominal
     // =====================================================
 
     function resetBuktiPembayaran() {
+
         if (urlPratinjauBuktiGaji) {
             URL.revokeObjectURL(urlPratinjauBuktiGaji);
             urlPratinjauBuktiGaji = null;
@@ -377,7 +679,9 @@ nominal.value = data.nominal
     const formCekGaji = document.getElementById('formCekGaji');
 
     if (formCekGaji) {
+
         formCekGaji.addEventListener('submit', async event => {
+
             event.preventDefault();
 
             const btnCek = document.getElementById('btnCekGaji');
@@ -390,14 +694,15 @@ nominal.value = data.nominal
                 console.error(
                     'Tombol cek gaji atau area hasil gaji tidak ditemukan.'
                 );
+
                 return;
             }
 
-            // Pastikan URL preview tersedia
             if (!config.previewGajiUrl) {
                 tampilkanError(
                     'URL preview gaji belum dikonfigurasi. Periksa konfigurasi manajemenDanaProyekConfig.'
                 );
+
                 return;
             }
 
@@ -406,12 +711,12 @@ nominal.value = data.nominal
             btnCek.disabled = true;
             btnCek.innerHTML = 'Menghitung...';
 
-            // Sembunyikan hasil lama
             areaHasil.classList.add('hidden');
 
             const formData = new FormData(formCekGaji);
 
             try {
+
                 const response = await fetch(
                     config.previewGajiUrl,
                     {
@@ -428,6 +733,7 @@ nominal.value = data.nominal
 
                 try {
                     result = await response.json();
+
                 } catch (parseError) {
                     throw new Error(
                         'Server mengirim response yang tidak valid. Periksa route dan controller preview gaji.'
@@ -443,20 +749,19 @@ nominal.value = data.nominal
                     result.success !== true ||
                     !result.data
                 ) {
+
                     let message =
                         result.message ||
                         'Data gaji tidak dapat dihitung.';
 
-                    if (
-                        !result.message &&
-                        result.errors
-                    ) {
+                    if (!result.message && result.errors) {
                         message = Object.values(result.errors)
                             .flat()
                             .join('\n');
                     }
 
                     tampilkanError(message);
+
                     return;
                 }
 
@@ -466,53 +771,54 @@ nominal.value = data.nominal
 
                 const data = result.data;
 
-                // Kehadiran penuh
-                const txtHariFull =
-                    document.getElementById('txtHariFull');
+                const txtHariFull = document.getElementById(
+                    'txtHariFull'
+                );
 
                 if (txtHariFull) {
                     txtHariFull.innerText = data.hari_full ?? 0;
                 }
 
-                // Kehadiran setengah hari
-                const txtHariSetengah =
-                    document.getElementById('txtHariSetengah');
+                const txtHariSetengah = document.getElementById(
+                    'txtHariSetengah'
+                );
 
                 if (txtHariSetengah) {
                     txtHariSetengah.innerText =
                         data.hari_setengah ?? 0;
                 }
 
-                // Upah kotor
-                const txtUpahKotor =
-                    document.getElementById('txtUpahKotor');
+                const txtUpahKotor = document.getElementById(
+                    'txtUpahKotor'
+                );
 
                 if (txtUpahKotor) {
                     txtUpahKotor.innerText =
                         'Rp ' + formatRupiah(data.upah_kotor);
                 }
 
-                // Potongan kasbon
-                const txtPotonganKasbon =
-                    document.getElementById('txtPotonganKasbon');
+                const txtPotonganKasbon = document.getElementById(
+                    'txtPotonganKasbon'
+                );
 
                 if (txtPotonganKasbon) {
                     txtPotonganKasbon.innerText =
                         '- Rp ' + formatRupiah(data.potongan_kasbon);
                 }
 
-                // Gaji bersih
-                const txtGajiBersih =
-                    document.getElementById('txtGajiBersih');
+                const txtGajiBersih = document.getElementById(
+                    'txtGajiBersih'
+                );
 
                 if (txtGajiBersih) {
                     txtGajiBersih.innerText =
                         'Rp ' + formatRupiah(data.upah_bersih);
                 }
 
-                // Nominal yang dibayar (default = gaji bersih)
-                const inputNominalDibayar =
-                    document.getElementById('inputNominalDibayar');
+                // Nominal pembayaran.
+                const inputNominalDibayar = document.getElementById(
+                    'inputNominalDibayar'
+                );
 
                 if (inputNominalDibayar) {
                     inputNominalDibayar.value = Math.max(
@@ -521,9 +827,10 @@ nominal.value = data.nominal
                     );
                 }
 
-                // Data final payment
-                const finalPegawaiId =
-                    document.getElementById('finalPegawaiId');
+                // Data final pembayaran.
+                const finalPegawaiId = document.getElementById(
+                    'finalPegawaiId'
+                );
 
                 if (finalPegawaiId) {
                     finalPegawaiId.value =
@@ -532,32 +839,36 @@ nominal.value = data.nominal
                         '';
                 }
 
-                const finalStartDate =
-                    document.getElementById('finalStartDate');
+                const finalStartDate = document.getElementById(
+                    'finalStartDate'
+                );
 
                 if (finalStartDate) {
                     finalStartDate.value =
                         formData.get('start_date') || '';
                 }
 
-                const finalEndDate =
-                    document.getElementById('finalEndDate');
+                const finalEndDate = document.getElementById(
+                    'finalEndDate'
+                );
 
                 if (finalEndDate) {
                     finalEndDate.value =
                         formData.get('end_date') || '';
                 }
 
-                const finalEstimasiSistem =
-                    document.getElementById('finalEstimasiSistem');
+                const finalEstimasiSistem = document.getElementById(
+                    'finalEstimasiSistem'
+                );
 
                 if (finalEstimasiSistem) {
                     finalEstimasiSistem.value =
                         Number(data.upah_bersih) || 0;
                 }
 
-                const finalIdAbsensi =
-                    document.getElementById('finalIdAbsensi');
+                const finalIdAbsensi = document.getElementById(
+                    'finalIdAbsensi'
+                );
 
                 if (finalIdAbsensi) {
                     finalIdAbsensi.value = JSON.stringify(
@@ -567,13 +878,14 @@ nominal.value = data.nominal
                     );
                 }
 
-                // Reset bukti pembayaran untuk preview baru
+                // Reset bukti untuk preview baru.
                 resetBuktiPembayaran();
 
-                // Tampilkan hasil
+                // Tampilkan hasil.
                 areaHasil.classList.remove('hidden');
 
             } catch (error) {
+
                 console.error('Preview gaji error:', error);
 
                 tampilkanError(
@@ -582,6 +894,7 @@ nominal.value = data.nominal
                 );
 
             } finally {
+
                 btnCek.innerHTML = textLama;
                 btnCek.disabled = false;
             }
@@ -590,14 +903,15 @@ nominal.value = data.nominal
 
 
     // =====================================================
-    // PILIH FILE BUKTI PEMBAYARAN
+    // PILIH FILE BUKTI PEMBAYARAN GAJI
     // =====================================================
 
     if (inputBuktiFileGaji) {
+
         inputBuktiFileGaji.addEventListener('change', () => {
+
             const file = inputBuktiFileGaji.files?.[0];
 
-            // Bersihkan pratinjau sebelumnya
             if (urlPratinjauBuktiGaji) {
                 URL.revokeObjectURL(urlPratinjauBuktiGaji);
                 urlPratinjauBuktiGaji = null;
@@ -620,11 +934,11 @@ nominal.value = data.nominal
                 return;
             }
 
-            // Validasi ekstensi
             const ekstensiDiizinkan =
                 /\.(jpg|jpeg|png|pdf)$/i.test(file.name);
 
             if (!ekstensiDiizinkan) {
+
                 inputBuktiFileGaji.value = '';
 
                 tampilkanError(
@@ -634,10 +948,10 @@ nominal.value = data.nominal
                 return;
             }
 
-            // Batas 5 MB; sesuaikan dengan validasi controller
             const batasUkuran = 5 * 1024 * 1024;
 
             if (file.size > batasUkuran) {
+
                 inputBuktiFileGaji.value = '';
 
                 tampilkanError(
@@ -647,7 +961,6 @@ nominal.value = data.nominal
                 return;
             }
 
-            // Tampilkan nama file
             if (teksNamaBuktiFileGaji) {
                 teksNamaBuktiFileGaji.textContent = file.name;
             }
@@ -657,12 +970,12 @@ nominal.value = data.nominal
                 namaBuktiFileGaji.classList.add('flex');
             }
 
-            // Pratinjau hanya untuk gambar
             if (
                 file.type.startsWith('image/') &&
                 gambarBuktiGaji &&
                 pratinjauBuktiGaji
             ) {
+
                 urlPratinjauBuktiGaji = URL.createObjectURL(file);
 
                 gambarBuktiGaji.src = urlPratinjauBuktiGaji;
@@ -678,20 +991,20 @@ nominal.value = data.nominal
     // =====================================================
 
     if (formBayarGaji && btnKonfirmasiGaji) {
+
         formBayarGaji.addEventListener('submit', event => {
 
-            // Validasi input wajib sebelum form dikirim
             if (!formBayarGaji.reportValidity()) {
                 event.preventDefault();
                 return;
             }
 
-            // Pastikan file bukti benar-benar dipilih
             if (
                 !inputBuktiFileGaji ||
                 !inputBuktiFileGaji.files ||
                 inputBuktiFileGaji.files.length === 0
             ) {
+
                 event.preventDefault();
 
                 tampilkanError(
@@ -701,17 +1014,55 @@ nominal.value = data.nominal
                 return;
             }
 
-            // Cegah pengiriman berulang
             if (btnKonfirmasiGaji.disabled) {
                 event.preventDefault();
                 return;
             }
 
             btnKonfirmasiGaji.disabled = true;
+
             btnKonfirmasiGaji.textContent =
                 'Memproses pembayaran...';
         });
     }
+
+
+    // =====================================================
+    // SUBMIT FORM TERMIN / PIUTANG / PENGELUARAN
+    // =====================================================
+
+    const formTransaksiBaru = document.querySelectorAll(
+        '#modalCatatPemasukan form, ' +
+        '#modalCatatPiutang form, ' +
+        '#modalCatatPengeluaran form'
+    );
+
+    formTransaksiBaru.forEach(form => {
+
+        form.addEventListener('submit', event => {
+
+            if (!form.reportValidity()) {
+                event.preventDefault();
+                return;
+            }
+
+            const tombolSubmit = form.querySelector(
+                'button[type="submit"]'
+            );
+
+            if (!tombolSubmit) {
+                return;
+            }
+
+            if (tombolSubmit.disabled) {
+                event.preventDefault();
+                return;
+            }
+
+            tombolSubmit.disabled = true;
+            tombolSubmit.textContent = 'Menyimpan...';
+        });
+    });
 
 
     // =====================================================
@@ -720,8 +1071,9 @@ nominal.value = data.nominal
 
     if (typeof window.Swal !== 'undefined') {
 
-        // Sukses
+        // Sukses.
         if (config.successMessage) {
+
             window.Swal.fire({
                 icon: 'success',
                 title: 'Berhasil',
@@ -736,8 +1088,9 @@ nominal.value = data.nominal
             });
         }
 
-        // Error dari controller
+        // Error dari controller.
         if (config.errorMessage) {
+
             window.Swal.fire({
                 icon: 'error',
                 title: 'Tidak dapat diproses',
@@ -750,25 +1103,27 @@ nominal.value = data.nominal
             });
         }
 
-        // Error validasi form
+        // Error validasi Laravel.
         if (
             config.hasValidationErrors &&
             Array.isArray(config.validationErrors) &&
             config.validationErrors.length
         ) {
+
             window.Swal.fire({
                 icon: 'error',
                 title: 'Validasi gagal',
+
                 html: config.validationErrors
                     .map(pesan => {
                         const elemen = document.createElement('div');
-
                         elemen.textContent = pesan;
-
                         return elemen.outerHTML;
                     })
                     .join(''),
+
                 confirmButtonColor: '#0f172a',
+
                 customClass: {
                     popup: 'rounded-2xl',
                     confirmButton: 'rounded-xl'
@@ -776,4 +1131,5 @@ nominal.value = data.nominal
             });
         }
     }
+
 });

@@ -143,46 +143,163 @@
             @endif
         </a>
 
-        {{-- MANAJEMEN ABSENSI --}}
+        {{-- MANAJEMEN KALENDER KERJA --}}
         <a
-            href="{{ url('/manajemen-absensi') }}"
-            @if(request()->is('manajemen-absensi*'))
+            href="{{ route('admin.kalender-kerja.index') }}"
+            @if(request()->is('manajemen-kalender-kerja*'))
             aria-current="page"
             @endif
             class="group relative flex items-center gap-3 overflow-hidden rounded-xl px-3.5 py-3 text-[13px] font-medium transition-all duration-200
-            {{ request()->is('manajemen-absensi*')
-                ? 'bg-white/[0.09] text-white shadow-sm ring-1 ring-inset ring-white/[0.06]'
-                : 'text-slate-400 hover:bg-white/[0.045] hover:text-slate-100' }}">
+            {{ request()->is('manajemen-kalender-kerja*')
+        ? 'bg-white/[0.09] text-white shadow-sm ring-1 ring-inset ring-white/[0.06]'
+        : 'text-slate-400 hover:bg-white/[0.045] hover:text-slate-100' }}">
 
-            @if(request()->is('manajemen-absensi*'))
+            {{-- Indikator Aktif --}}
+            @if(request()->is('manajemen-kalender-kerja*'))
             <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
             @endif
 
+            {{-- Icon Kalender --}}
             <svg
                 class="h-[19px] w-[19px] shrink-0 transition-colors duration-200
-                {{ request()->is('manajemen-absensi*')
-                    ? 'text-amber-400'
-                    : 'text-slate-500 group-hover:text-slate-300' }}"
+        {{ request()->is('manajemen-kalender-kerja*')
+            ? 'text-amber-400'
+            : 'text-slate-500 group-hover:text-slate-300' }}"
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
                 aria-hidden="true">
-                <rect x="4" y="5" width="16" height="16" rx="2" stroke-width="1.7" />
+
+                <rect
+                    x="3.5"
+                    y="5"
+                    width="17"
+                    height="16"
+                    rx="2"
+                    stroke-width="1.7" />
+
                 <path
-                    d="M8 3v4m8-4v4M4 10h16m-11 5 2 2 4-4"
+                    d="M7.5 3v4M16.5 3v4M3.5 10h17M8 14h2m4 0h2m-8 3h2m4 0h2"
                     stroke-linecap="round"
                     stroke-linejoin="round"
                     stroke-width="1.7" />
             </svg>
 
-            <span>Manajemen Absensi</span>
+            <span>Kalender Kerja</span>
 
-            @if(request()->is('manajemen-absensi*'))
+            {{-- Indikator Status Aktif --}}
+            @if(request()->is('manajemen-kalender-kerja*'))
             <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
             @endif
         </a>
 
-        {{-- LAPORAN HARIAN --}}
+        {{-- MANAJEMEN ABSENSI --}}
+        @php
+        $menuAbsensiAktif = request()->is('manajemen-absensi*')
+        || request()->routeIs('admin.izin.*');
+        @endphp
+
+        <details
+            class="group"
+            {{ $menuAbsensiAktif ? 'open' : '' }}>
+
+            {{-- TOMBOL DROPDOWN --}}
+            <summary
+                class="group relative flex cursor-pointer list-none items-center gap-3 overflow-hidden rounded-xl px-3.5 py-3 text-[13px] font-medium transition-all duration-200
+        {{ $menuAbsensiAktif
+            ? 'bg-white/[0.09] text-white shadow-sm ring-1 ring-inset ring-white/[0.06]'
+            : 'text-slate-400 hover:bg-white/[0.045] hover:text-slate-100' }}">
+
+                {{-- Indikator Aktif --}}
+                @if ($menuAbsensiAktif)
+                <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
+                @endif
+
+                {{-- Icon Absensi --}}
+                <svg
+                    class="h-[19px] w-[19px] shrink-0 transition-colors duration-200
+            {{ $menuAbsensiAktif
+                ? 'text-amber-400'
+                : 'text-slate-500 group-hover:text-slate-300' }}"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true">
+
+                    <rect x="4" y="5" width="16" height="16" rx="2" stroke-width="1.7" />
+
+                    <path
+                        d="M8 3v4m8-4v4M4 10h16m-11 5 2 2 4-4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="1.7" />
+                </svg>
+
+                <span class="flex-1">Manajemen Absensi</span>
+
+                {{-- Icon Panah Dropdown --}}
+                <svg
+                    class="h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200 group-open:rotate-180
+            {{ $menuAbsensiAktif ? 'text-slate-300' : '' }}"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true">
+
+                    <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="1.8"
+                        d="m6 9 6 6 6-6" />
+                </svg>
+
+            </summary>
+
+            {{-- SUBMENU --}}
+            <div class="ml-6 mt-1.5 space-y-1 border-l border-white/[0.08] py-1 pl-4">
+                {{-- DATA ABSENSI --}}
+                <a
+                    href="{{ url('/manajemen-absensi') }}"
+                    @if(request()->is('manajemen-absensi*'))
+                    aria-current="page"
+                    @endif
+                    class="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-medium transition
+                    {{ request()->is('manajemen-absensi*')
+            ? 'bg-white/[0.08] text-white'
+            : 'text-slate-500 hover:bg-white/[0.05] hover:text-slate-200' }}">
+
+                    <i class="fa-solid fa-calendar-check w-4 text-center text-[13px]
+            {{ request()->is('manajemen-absensi*')
+                ? 'text-amber-400'
+                : 'text-slate-500' }}">
+                    </i>
+                    <span>Data Absensi</span>
+                </a>
+                {{-- PENGAJUAN IZIN/SAKIT --}}
+                <a
+                    href="{{ route('admin.izin.index') }}"
+                    @if(request()->routeIs('admin.izin.*'))
+                    aria-current="page"
+                    @endif
+                    class="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-medium transition
+                    {{ request()->routeIs('admin.izin.*')
+            ? 'bg-white/[0.08] text-white'
+            : 'text-slate-500 hover:bg-white/[0.05] hover:text-slate-200' }}">
+
+                    <i class="fa-solid fa-file-lines w-4 text-center text-[13px]
+            {{ request()->routeIs('admin.izin.*')
+                ? 'text-amber-400'
+                : 'text-slate-500' }}">
+                    </i>
+                    <span>Pengajuan Izin/Sakit</span>
+                    @if(request()->routeIs('admin.izin.*'))
+                    <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+                    @endif
+                </a>
+            </div>
+        </details>
+
+        <!-- {{-- LAPORAN HARIAN --}}
         <a
             href="{{ route('laporan-harian.index') }}"
             @if(request()->is('laporan-harian*'))
@@ -226,7 +343,8 @@
             @if(request()->is('laporan-harian*'))
             <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
             @endif
-        </a>
+        </a> -->
+
 
         {{-- MANAJEMEN PROYEK --}}
         <a
@@ -266,108 +384,163 @@
             @endif
         </a>
 
-        
+        {{-- MANAJEMEN LAPORAN PROGRESS --}}
+        <a
+            href="{{ route('laporan-progress.index') }}"
+            @if(request()->is('laporan-progress*'))
+            aria-current="page"
+            @endif
+            class="group relative flex items-center gap-3 overflow-hidden rounded-xl px-3.5 py-3 text-[13px] font-medium transition-all duration-200
+            {{ request()->is('laporan-progress*')
+        ? 'bg-white/[0.09] text-white shadow-sm ring-1 ring-inset ring-white/[0.06]'
+        : 'text-slate-400 hover:bg-white/[0.045] hover:text-slate-100' }}">
+
+            {{-- Indikator Aktif --}}
+            @if(request()->is('laporan-progress*'))
+            <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
+            @endif
+
+            {{-- Icon --}}
+            <svg
+                class="h-[19px] w-[19px] shrink-0 transition-colors duration-200
+        {{ request()->is('laporan-progress*')
+            ? 'text-amber-400'
+            : 'text-slate-500 group-hover:text-slate-300' }}"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+                aria-hidden="true">
+
+                <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.7"
+                    d="M9 4h6l4 3v13H5V4h4z" />
+
+                <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.7"
+                    d="M9 11h6M9 15h6M9 8h2" />
+
+                <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.7"
+                    d="M15 4v3h4" />
+
+            </svg>
+
+            <span>Laporan Progress</span>
+
+            {{-- Indikator Status Aktif --}}
+            @if(request()->is('laporan-progress*'))
+            <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+            @endif
+        </a>
+
+
         {{-- =====================================================
             KEUANGAN (KHUSUS SUPER ADMIN)
         ====================================================== --}}
         @if(auth()->check() && auth()->user()->role === 'super_admin')
 
-            <div class="mb-3 mt-7 border-t border-white/[0.07] pt-5">
-                <p class="px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
-                    Keuangan
-                </p>
-            </div>
+        <div class="mb-3 mt-7 border-t border-white/[0.07] pt-5">
+            <p class="px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+                Keuangan
+            </p>
+        </div>
 
-            {{-- KEUANGAN PROYEK --}}
-            <a
-                href="{{ route('keuangan.index') }}"
-                @if(request()->routeIs('keuangan.*', 'proyek.keuangan'))
-                    aria-current="page"
-                @endif
-                class="group relative flex items-center gap-3 overflow-hidden rounded-xl px-3.5 py-3 text-[13px] font-medium transition-all duration-200
-                {{ request()->routeIs('keuangan.*', 'proyek.keuangan')
+        {{-- KEUANGAN PROYEK --}}
+        <a
+            href="{{ route('keuangan.index') }}"
+            @if(request()->routeIs('keuangan.*', 'proyek.keuangan'))
+            aria-current="page"
+            @endif
+            class="group relative flex items-center gap-3 overflow-hidden rounded-xl px-3.5 py-3 text-[13px] font-medium transition-all duration-200
+            {{ request()->routeIs('keuangan.*', 'proyek.keuangan')
                     ? 'bg-white/[0.09] text-white shadow-sm ring-1 ring-inset ring-white/[0.06]'
                     : 'text-slate-400 hover:bg-white/[0.045] hover:text-slate-100' }}">
 
-                @if(request()->routeIs('keuangan.*', 'proyek.keuangan'))
-                    <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
-                @endif
+            @if(request()->routeIs('keuangan.*', 'proyek.keuangan'))
+            <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
+            @endif
 
-                <svg
-                    class="h-[19px] w-[19px] shrink-0 transition-colors duration-200
+            <svg
+                class="h-[19px] w-[19px] shrink-0 transition-colors duration-200
                     {{ request()->routeIs('keuangan.*', 'proyek.keuangan')
                         ? 'text-amber-400'
                         : 'text-slate-500 group-hover:text-slate-300' }}"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true">
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+                aria-hidden="true">
 
-                    <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        stroke-width="1.7"
-                        d="M3 3v18h18M7 14l4-4 4 4 6-7" />
-                </svg>
+                <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.7"
+                    d="M3 3v18h18M7 14l4-4 4 4 6-7" />
+            </svg>
 
-                <span>Keuangan Proyek</span>
+            <span>Keuangan Proyek</span>
 
-                @if(request()->routeIs('keuangan.*', 'proyek.keuangan'))
-                    <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
-                @endif
-            </a>
+            @if(request()->routeIs('keuangan.*', 'proyek.keuangan'))
+            <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+            @endif
+        </a>
 
-            {{-- PAYROLL --}}
-            <a
-                href="{{ route('payroll.index') }}"
-                @if(request()->routeIs('payroll.*', 'proyek.payroll'))
-                    aria-current="page"
-                @endif
-                class="group relative flex items-center gap-3 overflow-hidden rounded-xl px-3.5 py-3 text-[13px] font-medium transition-all duration-200
-                {{ request()->routeIs('payroll.*', 'proyek.payroll')
+        {{-- PAYROLL --}}
+        <a
+            href="{{ route('payroll.index') }}"
+            @if(request()->routeIs('payroll.*', 'proyek.payroll'))
+            aria-current="page"
+            @endif
+            class="group relative flex items-center gap-3 overflow-hidden rounded-xl px-3.5 py-3 text-[13px] font-medium transition-all duration-200
+            {{ request()->routeIs('payroll.*', 'proyek.payroll')
                     ? 'bg-white/[0.09] text-white shadow-sm ring-1 ring-inset ring-white/[0.06]'
                     : 'text-slate-400 hover:bg-white/[0.045] hover:text-slate-100' }}">
 
-                @if(request()->routeIs('payroll.*', 'proyek.payroll'))
-                    <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
-                @endif
+            @if(request()->routeIs('payroll.*', 'proyek.payroll'))
+            <span class="absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r-full bg-amber-400"></span>
+            @endif
 
-                <svg
-                    class="h-[19px] w-[19px] shrink-0 transition-colors duration-200
+            <svg
+                class="h-[19px] w-[19px] shrink-0 transition-colors duration-200
                     {{ request()->routeIs('payroll.*', 'proyek.payroll')
                         ? 'text-amber-400'
                         : 'text-slate-500 group-hover:text-slate-300' }}"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true">
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+                aria-hidden="true">
 
-                    <rect
-                        x="3"
-                        y="6"
-                        width="18"
-                        height="14"
-                        rx="2"
-                        stroke-width="1.7" />
+                <rect
+                    x="3"
+                    y="6"
+                    width="18"
+                    height="14"
+                    rx="2"
+                    stroke-width="1.7" />
 
-                    <path
-                        d="M3 10h18M7 15h3"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        stroke-width="1.7" />
+                <path
+                    d="M3 10h18M7 15h3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.7" />
 
-                    <path
-                        d="M7 6V4.5A1.5 1.5 0 018.5 3h7A1.5 1.5 0 0117 4.5V6"
-                        stroke-linecap="round"
-                        stroke-width="1.7" />
-                </svg>
+                <path
+                    d="M7 6V4.5A1.5 1.5 0 018.5 3h7A1.5 1.5 0 0117 4.5V6"
+                    stroke-linecap="round"
+                    stroke-width="1.7" />
+            </svg>
 
-                <span>Payroll</span>
+            <span>Payroll</span>
 
-                @if(request()->routeIs('payroll.*', 'proyek.payroll'))
-                    <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
-                @endif
-            </a>
+            @if(request()->routeIs('payroll.*', 'proyek.payroll'))
+            <span class="ml-auto h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+            @endif
+        </a>
 
         @endif
 

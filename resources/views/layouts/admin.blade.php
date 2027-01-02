@@ -8,6 +8,9 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        rel="stylesheet"
+        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 
     <link
         href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
@@ -168,7 +171,7 @@
 
     {{-- SCRIPT GLOBAL --}}
     <script>
-        document.addEventListener('DOMContentLoaded', function () {
+        document.addEventListener('DOMContentLoaded', function() {
 
             /*
             |--------------------------------------------------------------------------
@@ -233,7 +236,7 @@
 
             if (sidebar) {
                 sidebar.querySelectorAll('nav a').forEach(link => {
-                    link.addEventListener('click', function () {
+                    link.addEventListener('click', function() {
                         if (window.innerWidth < 768) {
                             closeSidebar();
                         }
@@ -241,7 +244,7 @@
                 });
             }
 
-            document.addEventListener('keydown', function (event) {
+            document.addEventListener('keydown', function(event) {
                 if (event.key === 'Escape') {
                     closeSidebar();
                 }
@@ -253,7 +256,7 @@
             |--------------------------------------------------------------------------
             */
 
-            window.addEventListener('resize', function () {
+            window.addEventListener('resize', function() {
                 if (window.innerWidth >= 768) {
                     if (sidebar) {
                         sidebar.classList.remove('-translate-x-full');
@@ -286,20 +289,20 @@
 
             if (profileButton && profileMenu) {
 
-                profileButton.addEventListener('click', function (event) {
+                profileButton.addEventListener('click', function(event) {
                     event.stopPropagation();
                     profileMenu.classList.toggle('hidden');
                 });
 
-                profileMenu.addEventListener('click', function (event) {
+                profileMenu.addEventListener('click', function(event) {
                     event.stopPropagation();
                 });
 
-                document.addEventListener('click', function () {
+                document.addEventListener('click', function() {
                     profileMenu.classList.add('hidden');
                 });
 
-                document.addEventListener('keydown', function (event) {
+                document.addEventListener('keydown', function(event) {
                     if (event.key === 'Escape') {
                         profileMenu.classList.add('hidden');
                     }
@@ -365,4 +368,5 @@
     @stack('scripts')
 
 </body>
+
 </html>

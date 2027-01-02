@@ -6,6 +6,8 @@ use App\Models\Absensi;
 use App\Models\Kasbon;
 use App\Models\KeuanganProyek;
 use App\Models\Pegawai;
+use App\Models\PembayaranPiutang;
+use App\Models\Piutang;
 use App\Models\Proyek;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
@@ -14,6 +16,8 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use App\Exports\LaporanKeuanganExport;
+use Maatwebsite\Excel\Facades\Excel;
 
 class KeuanganProyekController extends Controller
 {
@@ -380,6 +384,7 @@ class KeuanganProyekController extends Controller
 
 
 
+
     public function indexGlobal(Request $request): View
     {
         $this->authorizeAdmin();
@@ -463,7 +468,7 @@ class KeuanganProyekController extends Controller
             // PERHITUNGAN DANA
             // -------------------------------------------------
 
-            $sisaDana = $pemasukan - $pengeluaran;
+            $sisaDana = round($pemasukan - $pengeluaran, 2);
 
             $danaBelumDiterima = max(0, $rab - $pemasukan);
 
@@ -479,13 +484,20 @@ class KeuanganProyekController extends Controller
                 ? ($pengeluaran / $rab) * 100
                 : 0;
 
+            // Persentase sisa dana dibandingkan dana yang masuk.
+            $persentaseSisaDana = $pemasukan > 0
+                ? ($sisaDana / $pemasukan) * 100
+                : 0;
+
             // -------------------------------------------------
             // STATUS KONDISI KAS
             // -------------------------------------------------
 
-            if ($sisaDana < 5000000) {
+            if ($sisaDana <= 0 || $pemasukan <= 0) {
                 $statusDana = 'Kritis';
-            } elseif ($sisaDana < 20000000) {
+            } elseif ($persentaseSisaDana <= 15) {
+                $statusDana = 'Kritis';
+            } elseif ($persentaseSisaDana <= 30) {
                 $statusDana = 'Menipis';
             } else {
                 $statusDana = 'Aman';
@@ -518,6 +530,7 @@ class KeuanganProyekController extends Controller
 
             $proyek->persentase_pencairan = $persentasePencairan;
             $proyek->persentase_pengeluaran = $persentasePengeluaran;
+            $proyek->persentase_sisa_dana = $persentaseSisaDana;
 
             $proyek->progress_pencairan = min(
                 max($persentasePencairan, 0),
@@ -529,6 +542,11 @@ class KeuanganProyekController extends Controller
                 100
             );
 
+            $proyek->progress_sisa_dana = min(
+                max($persentaseSisaDana, 0),
+                100
+            );
+
             $proyek->status_dana = $statusDana;
             $proyek->status_pencairan = $statusPencairan;
         }
@@ -537,8 +555,8 @@ class KeuanganProyekController extends Controller
         // RINGKASAN SELURUH PROYEK
         // =====================================================
 
-        // Ringkasan dihitung sebelum filter kondisi dana
-        // agar nilainya tidak berubah ketika filter kondisi dipilih.
+        // Dihitung sebelum filter kondisi dana agar statistik
+        // tetap mencakup seluruh proyek.
 
         $ringkasan = [
             'total_proyek' => $proyeks->count(),
@@ -619,6 +637,7 @@ class KeuanganProyekController extends Controller
     }
 
 
+
     /*
     |--------------------------------------------------------------------------
     | KEUANGAN PROYEK
@@ -631,75 +650,268 @@ class KeuanganProyekController extends Controller
     ): View {
         $this->authorizeAdmin();
 
-        $keuangans = $proyek
-            ->keuangans()
-            ->with('kasbon.pegawai')
+        // =====================================================
+        // VALIDASI FILTER
+        // =====================================================
+
+        $filters = $request->validate([
+            'cari' => ['nullable', 'string', 'max:255'],
+            'tanggal_mulai' => ['nullable', 'date'],
+            'tanggal_akhir' => [
+                'nullable',
+                'date',
+                'after_or_equal:tanggal_mulai',
+            ],
+            'tipe' => [
+                'nullable',
+                'in:Pemasukan,Pengeluaran',
+            ],
+            'kategori' => ['nullable', 'string', 'max:100'],
+            'metode_pembayaran' => [
+                'nullable',
+                'in:Cash,Transfer',
+            ],
+        ]);
+
+        // =====================================================
+        // AMBIL SELURUH TRANSAKSI
+        // =====================================================
+
+        $queryKeuangan = $proyek->keuangans()
+            ->with([
+                'kasbon.pegawai',
+                'pembayaranPiutang',
+            ]);
+
+        // Data lengkap untuk perhitungan keuangan.
+        $keuanganSemua = (clone $queryKeuangan)
             ->latest('tanggal')
             ->latest('id')
             ->get();
 
-        $totalAnggaran = (float) $proyek->anggaran;
+        // =====================================================
+        // FILTER TRANSAKSI
+        // =====================================================
 
-        $totalPemasukan = (float) $keuangans
+        $queryFilter = clone $queryKeuangan;
+
+        if (!empty($filters['cari'])) {
+            $cari = $filters['cari'];
+
+            $queryFilter->where(function ($query) use ($cari) {
+                $query->where('keterangan', 'like', "%{$cari}%")
+                    ->orWhere('kategori', 'like', "%{$cari}%");
+            });
+        }
+
+        if (!empty($filters['tanggal_mulai'])) {
+            $queryFilter->whereDate(
+                'tanggal',
+                '>=',
+                $filters['tanggal_mulai']
+            );
+        }
+
+        if (!empty($filters['tanggal_akhir'])) {
+            $queryFilter->whereDate(
+                'tanggal',
+                '<=',
+                $filters['tanggal_akhir']
+            );
+        }
+
+        if (!empty($filters['tipe'])) {
+            $queryFilter->where('tipe', $filters['tipe']);
+        }
+
+        if (!empty($filters['kategori'])) {
+            $queryFilter->where('kategori', $filters['kategori']);
+        }
+
+        if (!empty($filters['metode_pembayaran'])) {
+            $queryFilter->where(
+                'metode_pembayaran',
+                $filters['metode_pembayaran']
+            );
+        }
+
+        $keuangans = $queryFilter
+            ->latest('tanggal')
+            ->latest('id')
+            ->get();
+
+        // Kategori diambil dari seluruh transaksi proyek,
+        // bukan hanya transaksi yang sedang difilter.
+        $daftarKategori = $keuanganSemua
+            ->pluck('kategori')
+            ->filter()
+            ->unique()
+            ->sort()
+            ->values();
+
+        $adaTransaksi = $keuanganSemua->isNotEmpty();
+
+        // =====================================================
+        // AMBIL DATA PIUTANG
+        // =====================================================
+
+        $piutangs = $proyek
+            ->piutangs()
+            ->with([
+                'pembayaranPiutangs.keuanganProyek',
+            ])
+            ->orderByDesc('tanggal')
+            ->orderByDesc('id')
+            ->get();
+
+        $totalPiutang = round(
+            (float) $piutangs->sum('nominal'),
+            2
+        );
+
+        $sisaPiutang = round(
+            (float) $piutangs->sum('sisa_piutang'),
+            2
+        );
+
+        $piutangTerbayar = max(
+            0,
+            round($totalPiutang - $sisaPiutang, 2)
+        );
+
+        // =====================================================
+        // 1. TOTAL ANGGARAN RAB
+        // =====================================================
+
+        $totalAnggaran = max(
+            0,
+            (float) $proyek->anggaran
+        );
+
+        // =====================================================
+        // 2. TOTAL PEMASUKAN AKTUAL
+        // =====================================================
+
+        $totalPemasukan = (float) $keuanganSemua
             ->where('tipe', 'Pemasukan')
             ->sum('nominal');
 
-        $totalPengeluaran = (float) $keuangans
+        // =====================================================
+        // 3. TOTAL PENGELUARAN AKTUAL
+        // =====================================================
+
+        $totalPengeluaran = (float) $keuanganSemua
             ->where('tipe', 'Pengeluaran')
             ->sum('nominal');
 
-        /*
-        |--------------------------------------------------------------------------
-        | Saldo kas aktual
-        |--------------------------------------------------------------------------
-        */
+        // =====================================================
+        // 4. KAS TERSEDIA
+        // =====================================================
 
         $kasTersedia = round(
             $totalPemasukan - $totalPengeluaran,
             2
         );
 
-        /*
-        |--------------------------------------------------------------------------
-        | Persentase penggunaan berdasarkan pemasukan aktual
-        |--------------------------------------------------------------------------
-        */
+        // =====================================================
+        // 5. SISA PIUTANG
+        // =====================================================
 
-        $persentasePenggunaan = $totalPemasukan > 0
+        $totalPiutangDibayar = round(
+            $totalPiutang - $sisaPiutang,
+            2
+        );
+
+        // =====================================================
+        // 6. PERSENTASE PENCAIRAN DANA RAB
+        // =====================================================
+
+        $persentasePencairan = $totalAnggaran > 0
             ? round(
-                ($totalPengeluaran / $totalPemasukan) * 100,
+                ($totalPemasukan / $totalAnggaran) * 100,
                 2
             )
             : 0;
 
-        /*
-        |--------------------------------------------------------------------------
-        | Status kondisi kas
-        |--------------------------------------------------------------------------
-        */
+        // =====================================================
+        // 7. PERSENTASE PENGGUNAAN DANA RAB
+        // =====================================================
 
-        if ($kasTersedia <= 5_000_000) {
+        $persentasePenggunaan = $totalAnggaran > 0
+            ? round(
+                ($totalPengeluaran / $totalAnggaran) * 100,
+                2
+            )
+            : 0;
+
+        // =====================================================
+        // 8. PROGRESS BAR
+        // =====================================================
+
+        $progressPencairan = min(
+            max($persentasePencairan, 0),
+            100
+        );
+
+        $progressPenggunaan = min(
+            max($persentasePenggunaan, 0),
+            100
+        );
+
+        // =====================================================
+        // 9. PERSENTASE SISA DANA
+        // =====================================================
+
+        $persentaseSisaDana = $totalPemasukan > 0
+            ? round(
+                ($kasTersedia / $totalPemasukan) * 100,
+                2
+            )
+            : 0;
+
+        // =====================================================
+        // 10. STATUS KAS
+        // =====================================================
+
+        if ($kasTersedia <= 0 || $totalPemasukan <= 0) {
             $statusKas = 'Kritis';
-        } elseif ($kasTersedia <= 20_000_000) {
+        } elseif ($persentaseSisaDana <= 15) {
+            $statusKas = 'Kritis';
+        } elseif ($persentaseSisaDana <= 30) {
             $statusKas = 'Waspada';
         } else {
             $statusKas = 'Aman';
         }
 
-        return view(
-            'admin.laporan-keuangan',
-            compact(
-                'proyek',
-                'keuangans',
-                'totalAnggaran',
-                'totalPemasukan',
-                'totalPengeluaran',
-                'kasTersedia',
-                'persentasePenggunaan',
-                'statusKas'
-            )
-        );
+        // =====================================================
+        // RETURN VIEW
+        // =====================================================
+
+        return view('admin.laporan-keuangan', compact(
+            'proyek',
+            'keuangans',
+            'keuanganSemua',
+            'adaTransaksi',
+            'daftarKategori',
+            'filters',
+            'piutangs',
+            'totalAnggaran',
+            'totalPemasukan',
+            'totalPengeluaran',
+            'kasTersedia',
+            'persentasePencairan',
+            'persentasePenggunaan',
+            'persentaseSisaDana',
+            'progressPencairan',
+            'progressPenggunaan',
+            'totalPiutang',
+            'sisaPiutang',
+            'piutangTerbayar',
+            'statusKas'
+        ));
     }
+
+
 
     /*
     |--------------------------------------------------------------------------
@@ -714,59 +926,110 @@ class KeuanganProyekController extends Controller
         $this->authorizeAdmin();
         $this->ensureProyekAktif($proyek);
 
-        $data = $request->validate([
-            'tipe' => [
-                'required',
-                'in:Pemasukan,Pengeluaran',
-            ],
+        /*
+    |--------------------------------------------------------------------------
+    | TENTUKAN JENIS AKSI
+    |--------------------------------------------------------------------------
+    */
 
-            'kategori' => [
+        $aksi = $request->input('aksi');
+
+        if (!in_array($aksi, [
+            'termin',
+            'piutang',
+            'pengeluaran',
+            'bayar_piutang',
+        ], true)) {
+            return back()
+                ->withInput()
+                ->with('error', 'Jenis transaksi tidak valid.');
+        }
+
+        /*
+    |--------------------------------------------------------------------------
+    | VALIDASI DATA BERDASARKAN JENIS AKSI
+    |--------------------------------------------------------------------------
+    */
+
+        $rules = [
+            'tanggal' => [
                 'required',
-                'string',
-                'max:255',
+                'date',
+                'before_or_equal:today',
             ],
 
             'nominal' => [
                 'required',
                 'numeric',
-                'min:0.01',
-            ],
-
-            'tanggal' => [
-                'required',
-                'date',
+                'gt:0',
             ],
 
             'keterangan' => [
-                'required',
+                'nullable',
                 'string',
                 'max:2000',
             ],
+        ];
 
-            'bukti_file' => [
+        if (in_array($aksi, [
+            'termin',
+            'pengeluaran',
+            'bayar_piutang',
+        ], true)) {
+            $rules['metode_pembayaran'] = [
+                'required',
+                'in:Cash,Transfer',
+            ];
+
+            $rules['nama_pihak'] = [
+                'required_if:metode_pembayaran,Transfer',
+                'nullable',
+                'string',
+                'max:150',
+            ];
+        }
+
+        if ($aksi === 'pengeluaran') {
+            $rules['kategori'] = [
+                'required',
+                'in:Belanja Bahan,Ongkos Tukang,Operasional Pegawai,Operasional Kantor,Lain-lain',
+            ];
+
+            $rules['keterangan'] = [
+                'required',
+                'string',
+                'max:2000',
+            ];
+        }
+
+        if ($aksi === 'bayar_piutang') {
+            $rules['piutang_id'] = [
+                'required',
+                'integer',
+                'exists:piutangs,id',
+            ];
+        }
+
+        if (in_array($aksi, ['termin', 'pengeluaran'], true)) {
+            $rules['bukti_file'] = [
                 'nullable',
                 'file',
                 'mimes:jpg,jpeg,png,pdf',
                 'max:5120',
-            ],
-        ]);
+            ];
+        }
+
+        $data = $request->validate($rules);
 
         /*
     |--------------------------------------------------------------------------
-    | Validasi tanggal transaksi
+    | VALIDASI TANGGAL
     |--------------------------------------------------------------------------
-    |
-    | Pemasukan termin boleh dicatat sebelum proyek dimulai.
-    | Pengeluaran tidak boleh dicatat sebelum tanggal mulai proyek.
-    | Semua transaksi dilarang menggunakan tanggal masa depan.
-    |
     */
 
         $tanggalTransaksi = \Carbon\Carbon::parse(
             $data['tanggal']
         )->format('Y-m-d');
-
-        $tanggalHariIni = now()->format('Y-m-d');
 
         $tanggalMulaiProyek = $proyek->tanggal_mulai
             ? \Carbon\Carbon::parse(
@@ -774,19 +1037,9 @@ class KeuanganProyekController extends Controller
             )->format('Y-m-d')
             : null;
 
-        // Semua transaksi tidak boleh menggunakan tanggal masa depan.
-        if ($tanggalTransaksi > $tanggalHariIni) {
-            return back()
-                ->withInput()
-                ->with(
-                    'error',
-                    'Tanggal transaksi tidak boleh menggunakan tanggal yang akan datang.'
-                );
-        }
-
         // Pengeluaran tidak boleh mendahului tanggal mulai proyek.
         if (
-            $data['tipe'] === 'Pengeluaran' &&
+            $aksi === 'pengeluaran' &&
             $tanggalMulaiProyek &&
             $tanggalTransaksi < $tanggalMulaiProyek
         ) {
@@ -798,10 +1051,59 @@ class KeuanganProyekController extends Controller
                 );
         }
 
-        // Pemasukan selalu menggunakan kategori Termin Klien.
-        if ($data['tipe'] === 'Pemasukan') {
-            $data['kategori'] = 'Termin Klien';
+        /*
+    |--------------------------------------------------------------------------
+    | PERSIAPAN KETERANGAN DAN METODE PEMBAYARAN
+    |--------------------------------------------------------------------------
+    */
+
+        $metodePembayaran = $data['metode_pembayaran'] ?? null;
+
+        $keterangan = trim($data['keterangan'] ?? '');
+
+        if ($aksi === 'termin') {
+            $kategori = 'Termin';
+            $labelPihak = 'Pengirim';
+        } elseif ($aksi === 'pengeluaran') {
+            $kategori = $data['kategori'];
+            $labelPihak = 'Penerima';
+        } elseif ($aksi === 'bayar_piutang') {
+            $kategori = 'Pembayaran Piutang';
+            $labelPihak = 'Pengirim';
+        } else {
+            $kategori = 'Piutang';
+            $labelPihak = null;
         }
+
+        // Nama pengirim/penerima digabungkan ke keterangan.
+        if (
+            $metodePembayaran === 'Transfer' &&
+            !empty($data['nama_pihak'])
+        ) {
+            $keterangan = trim(
+                $labelPihak . ': ' .
+                    $data['nama_pihak'] .
+                    ($keterangan !== '' ? ' | ' . $keterangan : '')
+            );
+        }
+
+        // Kolom keterangan transaksi keuangan tidak boleh kosong.
+        if (
+            in_array($aksi, [
+                'termin',
+                'pengeluaran',
+                'bayar_piutang',
+            ], true) &&
+            $keterangan === ''
+        ) {
+            $keterangan = $kategori;
+        }
+
+        /*
+    |--------------------------------------------------------------------------
+    | PROSES PENYIMPANAN
+    |--------------------------------------------------------------------------
+    */
 
         $buktiPath = null;
 
@@ -809,46 +1111,238 @@ class KeuanganProyekController extends Controller
             DB::transaction(function () use (
                 $request,
                 $data,
+                $aksi,
                 $proyek,
+                $kategori,
+                $metodePembayaran,
+                $keterangan,
                 &$buktiPath
             ) {
-                // Upload bukti transaksi jika tersedia.
-                if ($request->hasFile('bukti_file')) {
-                    $buktiPath = $request
-                        ->file('bukti_file')
-                        ->store(
-                            'bukti-keuangan',
-                            'public'
-                        );
+                /*
+            |--------------------------------------------------------------------------
+            | 1. TAMBAH TERMIN
+            |--------------------------------------------------------------------------
+            */
 
-                    if ($buktiPath === false) {
-                        throw new \RuntimeException(
-                            'Bukti transaksi gagal diunggah.'
-                        );
+                if ($aksi === 'termin') {
+                    if ($request->hasFile('bukti_file')) {
+                        $buktiPath = $request
+                            ->file('bukti_file')
+                            ->store(
+                                'bukti-keuangan',
+                                'public'
+                            );
+
+                        if ($buktiPath === false) {
+                            throw new \RuntimeException(
+                                'Bukti transaksi gagal diunggah.'
+                            );
+                        }
                     }
+
+                    KeuanganProyek::create([
+                        'proyek_id' => $proyek->id,
+                        'kasbon_id' => null,
+                        'tipe' => 'Pemasukan',
+                        'kategori' => 'Termin',
+                        'nominal' => $data['nominal'],
+                        'tanggal' => $data['tanggal'],
+                        'keterangan' => $keterangan,
+                        'bukti_file' => $buktiPath,
+                        'metode_pembayaran' => $metodePembayaran,
+                    ]);
+
+                    return;
                 }
 
-                // Simpan transaksi keuangan.
-                KeuanganProyek::create([
-                    'proyek_id' => $proyek->id,
-                    'kasbon_id' => null,
-                    'tipe' => $data['tipe'],
-                    'kategori' => $data['kategori'],
-                    'nominal' => $data['nominal'],
-                    'tanggal' => $data['tanggal'],
-                    'keterangan' => $data['keterangan'],
-                    'bukti_file' => $buktiPath,
-                ]);
+                /*
+            |--------------------------------------------------------------------------
+            | 2. TAMBAH PIUTANG
+            |--------------------------------------------------------------------------
+            |
+            | Tidak membuat transaksi Pemasukan.
+            | Piutang belum dianggap sebagai uang yang diterima.
+            |
+            */
+
+                if ($aksi === 'piutang') {
+                    Piutang::create([
+                        'proyek_id' => $proyek->id,
+                        'tanggal' => $data['tanggal'],
+                        'nominal' => $data['nominal'],
+                        'sisa_piutang' => $data['nominal'],
+                        'status' => 'Belum Dibayar',
+                        'keterangan' => $data['keterangan'] ?? null,
+                    ]);
+
+                    return;
+                }
+
+                /*
+            |--------------------------------------------------------------------------
+            | 3. TAMBAH PENGELUARAN
+            |--------------------------------------------------------------------------
+            */
+
+                if ($aksi === 'pengeluaran') {
+                    if ($request->hasFile('bukti_file')) {
+                        $buktiPath = $request
+                            ->file('bukti_file')
+                            ->store(
+                                'bukti-keuangan',
+                                'public'
+                            );
+
+                        if ($buktiPath === false) {
+                            throw new \RuntimeException(
+                                'Bukti transaksi gagal diunggah.'
+                            );
+                        }
+                    }
+
+                    KeuanganProyek::create([
+                        'proyek_id' => $proyek->id,
+                        'kasbon_id' => null,
+                        'tipe' => 'Pengeluaran',
+                        'kategori' => $kategori,
+                        'nominal' => $data['nominal'],
+                        'tanggal' => $data['tanggal'],
+                        'keterangan' => $keterangan,
+                        'bukti_file' => $buktiPath,
+                        'metode_pembayaran' => $metodePembayaran,
+                    ]);
+
+                    return;
+                }
+
+                /*
+            |--------------------------------------------------------------------------
+            | 4. CATAT PEMBAYARAN PIUTANG
+            |--------------------------------------------------------------------------
+            |
+            | Lock data Piutang agar pembayaran bersamaan tidak
+            | menyebabkan sisa piutang menjadi negatif.
+            |
+            */
+
+                if ($aksi === 'bayar_piutang') {
+                    $piutang = Piutang::query()
+                        ->where('proyek_id', $proyek->id)
+                        ->whereKey($data['piutang_id'])
+                        ->lockForUpdate()
+                        ->firstOrFail();
+
+                    $nominalPembayaran = round(
+                        (float) $data['nominal'],
+                        2
+                    );
+
+                    $sisaPiutang = round(
+                        (float) $piutang->sisa_piutang,
+                        2
+                    );
+
+                    abort_if(
+                        $sisaPiutang <= 0,
+                        422,
+                        'Piutang ini sudah lunas.'
+                    );
+
+                    abort_if(
+                        $nominalPembayaran > $sisaPiutang,
+                        422,
+                        'Nominal pembayaran melebihi sisa piutang sebesar Rp' .
+                            number_format(
+                                $sisaPiutang,
+                                0,
+                                ',',
+                                '.'
+                            ) . '.'
+                    );
+
+                    /*
+                |--------------------------------------------------------------------------
+                | Buat transaksi pemasukan aktual
+                |--------------------------------------------------------------------------
+                */
+
+                    $keuangan = KeuanganProyek::create([
+                        'proyek_id' => $proyek->id,
+                        'kasbon_id' => null,
+                        'tipe' => 'Pemasukan',
+                        'kategori' => 'Pembayaran Piutang',
+                        'nominal' => $nominalPembayaran,
+                        'tanggal' => $data['tanggal'],
+                        'keterangan' => $keterangan,
+                        'bukti_file' => null,
+                        'metode_pembayaran' => $metodePembayaran,
+                    ]);
+
+                    /*
+                |--------------------------------------------------------------------------
+                | Hubungkan pembayaran dengan Piutang
+                |--------------------------------------------------------------------------
+                */
+
+                    PembayaranPiutang::create([
+                        'piutang_id' => $piutang->id,
+                        'keuangan_proyek_id' => $keuangan->id,
+                    ]);
+
+                    /*
+                |--------------------------------------------------------------------------
+                | Perbarui sisa Piutang
+                |--------------------------------------------------------------------------
+                */
+
+                    $sisaBaru = round(
+                        $sisaPiutang - $nominalPembayaran,
+                        2
+                    );
+
+                    // Hindari angka negatif akibat pembulatan desimal.
+                    $sisaBaru = max(0, $sisaBaru);
+
+                    $piutang->update([
+                        'sisa_piutang' => $sisaBaru,
+
+                        'status' => $sisaBaru <= 0
+                            ? 'Lunas'
+                            : 'Dibayar Sebagian',
+                    ]);
+                }
             });
+
+            /*
+        |--------------------------------------------------------------------------
+        | PESAN BERHASIL
+        |--------------------------------------------------------------------------
+        */
+
+            $pesan = match ($aksi) {
+                'termin' => 'Termin berhasil dicatat.',
+                'piutang' => 'Piutang berhasil dicatat.',
+                'pengeluaran' => 'Pengeluaran berhasil dicatat.',
+                'bayar_piutang' => 'Pembayaran piutang berhasil dicatat.',
+            };
 
             return redirect()
                 ->route('proyek.keuangan', $proyek->id)
-                ->with(
-                    'success',
-                    'Transaksi keuangan berhasil dicatat.'
-                );
+                ->with('success', $pesan);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            if ($buktiPath) {
+                Storage::disk('public')->delete($buktiPath);
+            }
+
+            throw $e;
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            if ($buktiPath) {
+                Storage::disk('public')->delete($buktiPath);
+            }
+
+            throw $e;
         } catch (\Throwable $e) {
-            if ($buktiPath !== null) {
+            if ($buktiPath) {
                 Storage::disk('public')->delete($buktiPath);
             }
 
@@ -1949,62 +2443,90 @@ class KeuanganProyekController extends Controller
         Request $request,
         Proyek $proyek,
         int $transaksi
-    ) {
+    ): RedirectResponse {
         $this->authorizeAdmin();
-
         $this->ensureProyekAktif($proyek);
 
-        // Pastikan transaksi milik proyek ini dan bukan transaksi sistem.
+        /*
+    |--------------------------------------------------------------------------
+    | AMBIL TRANSAKSI YANG BOLEH DIEDIT
+    |--------------------------------------------------------------------------
+    */
+
         $keuangan = $proyek->keuangans()
             ->whereNull('kasbon_id')
             ->whereNotIn('kategori', [
                 'Upah Tukang',
                 'Kasbon Tukang',
             ])
+            ->whereDoesntHave('pembayaranPiutang')
             ->whereKey($transaksi)
             ->firstOrFail();
 
-        // Normalisasi nominal jika dikirim sebagai string angka.
-        // Jangan menggunakan format seperti "Rp 1.500.000" pada input.
+        /*
+    |--------------------------------------------------------------------------
+    | NORMALISASI INPUT
+    |--------------------------------------------------------------------------
+    */
+
         $request->merge([
             'nominal' => $request->input('nominal') === ''
                 ? null
                 : $request->input('nominal'),
+
+            'nama_pihak' => trim(
+                (string) $request->input('nama_pihak', '')
+            ),
+
+            'keterangan' => trim(
+                (string) $request->input('keterangan', '')
+            ),
         ]);
 
-        $validated = $request->validate([
-            'kategori' => [
-                \Illuminate\Validation\Rule::requiredIf(
-                    $keuangan->tipe === 'Pengeluaran'
-                ),
-                'nullable',
-                'string',
-                'max:100',
-                \Illuminate\Validation\Rule::notIn([
-                    'Upah Tukang',
-                    'Kasbon Tukang',
-                ]),
-            ],
+        /*
+    |--------------------------------------------------------------------------
+    | VALIDASI INPUT
+    |--------------------------------------------------------------------------
+    */
 
+        $tanggalRules = [
+            'required',
+            'date',
+            'before_or_equal:' . now()->toDateString(),
+        ];
+
+        if ($proyek->tanggal_mulai) {
+            $tanggalRules[] = 'after_or_equal:' .
+                \Carbon\Carbon::parse(
+                    $proyek->tanggal_mulai
+                )->format('Y-m-d');
+        }
+
+        $rules = [
             'nominal' => [
                 'required',
-                'integer',
-                'min:1',
+                'numeric',
+                'gt:0',
             ],
 
-            'tanggal' => [
-                'required',
-                'date',
-                'after_or_equal:' . \Carbon\Carbon::parse(
-                    $proyek->tanggal_mulai
-                )->format('Y-m-d'),
-                'before_or_equal:' . now()->toDateString(),
-            ],
+            'tanggal' => $tanggalRules,
 
             'keterangan' => [
                 'nullable',
                 'string',
-                'max:1000',
+                'max:2000',
+            ],
+
+            'metode_pembayaran' => [
+                'required',
+                'in:Cash,Transfer',
+            ],
+
+            'nama_pihak' => [
+                'required_if:metode_pembayaran,Transfer',
+                'nullable',
+                'string',
+                'max:150',
             ],
 
             'bukti_file' => [
@@ -2013,44 +2535,138 @@ class KeuanganProyekController extends Controller
                 'mimes:jpg,jpeg,png,pdf',
                 'max:5120',
             ],
-        ]);
+        ];
+
+        if ($keuangan->tipe === 'Pengeluaran') {
+            $rules['kategori'] = [
+                'required',
+                'in:Belanja Bahan,Ongkos Tukang,Operasional Pegawai,Operasional Kantor,Lain-lain',
+            ];
+        }
+
+        $validated = $request->validate($rules);
+
+        /*
+    |--------------------------------------------------------------------------
+    | TENTUKAN KATEGORI DAN LABEL PIHAK
+    |--------------------------------------------------------------------------
+    */
+
+        if ($keuangan->tipe === 'Pemasukan') {
+            $kategori = 'Termin';
+            $labelPihak = 'Pengirim';
+        } else {
+            $kategori = $validated['kategori'];
+            $labelPihak = 'Penerima';
+        }
+
+        /*
+    |--------------------------------------------------------------------------
+    | SUSUN KETERANGAN
+    |--------------------------------------------------------------------------
+    |
+    | Nama pihak tetap disimpan dalam kolom keterangan.
+    | Contoh:
+    | Pengirim: PT ABC | Pembayaran termin pertama
+    | Penerima: Toko Bangunan XYZ | Pembelian material
+    |
+    */
+
+        $keterangan = trim(
+            $validated['keterangan'] ?? ''
+        );
+
+        // Bersihkan prefix nama pihak lama jika ikut terkirim.
+        $keterangan = preg_replace(
+            '/^(Pengirim|Penerima):\s*[^|]*(\s*\|\s*)?/i',
+            '',
+            $keterangan
+        );
+
+        $keterangan = trim($keterangan);
+
+        if ($validated['metode_pembayaran'] === 'Transfer') {
+            $namaPihak = trim(
+                $validated['nama_pihak']
+            );
+
+            $keterangan = $labelPihak . ': ' . $namaPihak .
+                ($keterangan !== '' ? ' | ' . $keterangan : '');
+        }
+
+        if ($keterangan === '') {
+            $keterangan = $kategori;
+        }
+
+        /*
+    |--------------------------------------------------------------------------
+    | SIMPAN PERUBAHAN
+    |--------------------------------------------------------------------------
+    */
 
         $fileLama = $keuangan->bukti_file;
         $fileBaru = null;
 
         try {
-            // Simpan bukti baru jika pengguna memilih file pengganti.
-            if ($request->hasFile('bukti_file')) {
-                $fileBaru = $request->file('bukti_file')
-                    ->store('bukti-keuangan', 'public');
+            DB::transaction(function () use (
+                $request,
+                $validated,
+                $keuangan,
+                $kategori,
+                $keterangan,
+                &$fileBaru
+            ) {
+                /*
+            |--------------------------------------------------------------------------
+            | UPLOAD BUKTI BARU
+            |--------------------------------------------------------------------------
+            */
 
-                if ($fileBaru === false) {
-                    throw new \RuntimeException(
-                        'Bukti transaksi gagal diunggah.'
-                    );
+                if ($request->hasFile('bukti_file')) {
+                    $fileBaru = $request
+                        ->file('bukti_file')
+                        ->store(
+                            'bukti-keuangan',
+                            'public'
+                        );
+
+                    if ($fileBaru === false) {
+                        throw new \RuntimeException(
+                            'Bukti transaksi gagal diunggah.'
+                        );
+                    }
                 }
-            }
 
-            // Pemasukan selalu menggunakan kategori Termin Klien.
-            if ($keuangan->tipe === 'Pemasukan') {
-                $keuangan->kategori = 'Termin Klien';
-            } else {
-                $keuangan->kategori = $validated['kategori'];
-            }
+                /*
+            |--------------------------------------------------------------------------
+            | PERBARUI DATA TRANSAKSI
+            |--------------------------------------------------------------------------
+            */
 
-            // Perbarui informasi transaksi.
-            $keuangan->nominal = $validated['nominal'];
-            $keuangan->tanggal = $validated['tanggal'];
-            $keuangan->keterangan = $validated['keterangan'] ?? null;
+                $keuangan->kategori = $kategori;
 
-            // Bukti lama tetap digunakan jika tidak ada file pengganti.
-            if ($fileBaru !== null) {
-                $keuangan->bukti_file = $fileBaru;
-            }
+                $keuangan->nominal = $validated['nominal'];
 
-            $keuangan->save();
+                $keuangan->tanggal = $validated['tanggal'];
+
+                $keuangan->keterangan = $keterangan;
+
+                $keuangan->metode_pembayaran =
+                    $validated['metode_pembayaran'];
+
+                if ($fileBaru !== null) {
+                    $keuangan->bukti_file = $fileBaru;
+                }
+
+                $keuangan->save();
+            });
         } catch (\Throwable $e) {
-            // Hapus file baru jika penyimpanan transaksi gagal.
+            /*
+        |--------------------------------------------------------------------------
+        | HAPUS FILE BARU JIKA PENYIMPANAN GAGAL
+        |--------------------------------------------------------------------------
+        */
+
             if ($fileBaru !== null) {
                 Storage::disk('public')->delete($fileBaru);
             }
@@ -2065,13 +2681,41 @@ class KeuanganProyekController extends Controller
                 );
         }
 
-        // Hapus bukti lama hanya setelah transaksi berhasil disimpan.
+        /*
+    |--------------------------------------------------------------------------
+    | HAPUS BUKTI LAMA SETELAH BERHASIL
+    |--------------------------------------------------------------------------
+    */
+
         if ($fileBaru !== null && $fileLama) {
             Storage::disk('public')->delete($fileLama);
         }
 
+        /*
+    |--------------------------------------------------------------------------
+    | REDIRECT
+    |--------------------------------------------------------------------------
+    */
+
         return redirect()
             ->route('proyek.keuangan', $proyek->id)
-            ->with('success', 'Transaksi berhasil diperbarui.');
+            ->with(
+                'success',
+                'Transaksi berhasil diperbarui.'
+            );
+    }
+
+    public function unduhExcel(Proyek $proyek)
+    {
+        $namaFile = 'Laporan_Keuangan_' . str_replace(
+            [' ', '/', '\\'],
+            '_',
+            $proyek->nama_proyek
+        ) . '.xlsx';
+
+        return Excel::download(
+            new LaporanKeuanganExport($proyek),
+            $namaFile
+        );
     }
 }

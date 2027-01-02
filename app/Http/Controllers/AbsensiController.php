@@ -5,7 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\Absensi;
 use App\Models\ItemPekerjaan;
 use App\Models\LaporanHarian;
+use App\Models\AbsensiKaryawan;
+use App\Models\AbsensiKaryawanSesi;
+use App\Models\Pegawai;
+use App\Models\RiwayatValidasiAbsensi;
 use App\Models\Proyek;
+use App\Models\KalenderKerjaTanggal;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -34,6 +39,7 @@ class AbsensiController extends Controller
             'Anda tidak memiliki akses sebagai Pengawas.'
         );
     }
+
     /**
      * Pastikan user adalah Admin atau Super Admin.
      */
@@ -49,6 +55,21 @@ class AbsensiController extends Controller
             403,
             'Anda tidak memiliki akses sebagai Admin.'
         );
+    }
+
+    /**
+     * Mengambil jadwal Kalender Kerja yang sudah dipublikasikan.
+     */
+    private function getJadwalKerjaTanggal(
+        string $tanggal
+    ): ?KalenderKerjaTanggal {
+        return KalenderKerjaTanggal::query()
+            ->with('kalenderBulanan')
+            ->whereDate('tanggal', $tanggal)
+            ->whereHas('kalenderBulanan', function ($query) {
+                $query->where('status', 'published');
+            })
+            ->first();
     }
 
     /*
@@ -154,9 +175,6 @@ class AbsensiController extends Controller
 
     /**
      * Validasi ID pegawai yang dikirim dari form.
-     *
-     * Selain memastikan ID valid, method ini juga memastikan
-     * pegawai masih aktif dan memang anggota proyek.
      */
     private function validatePegawaiAbsensi(
         Proyek $proyek,
@@ -182,12 +200,6 @@ class AbsensiController extends Controller
             'Terdapat pegawai yang tidak terdaftar atau sudah tidak aktif pada proyek ini.'
         );
 
-        /*
-         * Semua pegawai aktif proyek wajib mempunyai status absensi.
-         *
-         * Pegawai yang tidak masuk tetap harus dikirim sebagai:
-         * Sakit / Izin / Alfa.
-         */
         $missingIds = $allowedIds->diff($submittedIds);
 
         abort_if(
@@ -198,8 +210,7 @@ class AbsensiController extends Controller
     }
 
     /**
-     * Validasi bahwa absensi sore benar-benar berasal dari
-     * data absensi pagi yang sudah dibuat.
+     * Validasi bahwa absensi sore berasal dari data absensi pagi.
      */
     private function ensureAbsensiSesuaiLaporan(
         LaporanHarian $laporan,
@@ -260,10 +271,6 @@ class AbsensiController extends Controller
             ->where('tanggal', $tanggalHariIni)
             ->first();
 
-        /*
-         * Belum ada laporan:
-         * tampilkan form absensi pagi.
-         */
         if (!$laporanHariIni) {
             return view(
                 'pengawas.absensi',
@@ -271,11 +278,6 @@ class AbsensiController extends Controller
             );
         }
 
-        /*
-         * Draft Pagi:
-         * absensi pagi sudah dibuat,
-         * lanjutkan ke form sore.
-         */
         if ($laporanHariIni->status_validasi === 'Draft Pagi') {
             $dataAbsen = $laporanHariIni
                 ->absensis
@@ -291,12 +293,6 @@ class AbsensiController extends Controller
             );
         }
 
-        /*
-         * Ditolak:
-         *
-         * Mandor/Pengawas boleh memperbaiki laporan
-         * kemudian mengirimkannya kembali.
-         */
         if ($laporanHariIni->status_validasi === 'Ditolak') {
             $dataAbsen = $laporanHariIni
                 ->absensis
@@ -312,9 +308,6 @@ class AbsensiController extends Controller
             );
         }
 
-        /*
-         * Menunggu persetujuan.
-         */
         if ($laporanHariIni->status_validasi === 'Menunggu Persetujuan') {
             return redirect()
                 ->route('pengawas.dashboard')
@@ -324,9 +317,6 @@ class AbsensiController extends Controller
                 );
         }
 
-        /*
-         * Sudah disetujui.
-         */
         return redirect()
             ->route('pengawas.dashboard')
             ->with(
@@ -348,9 +338,6 @@ class AbsensiController extends Controller
 
         $tanggalHariIni = Carbon::today()->format('Y-m-d');
 
-        /*
-         * Validasi request.
-         */
         $validated = $request->validate([
             'foto_pagi' => [
                 'required',
@@ -393,21 +380,11 @@ class AbsensiController extends Controller
             ],
         ]);
 
-        /*
-         * Pastikan pegawai yang dikirim benar-benar
-         * anggota aktif proyek.
-         */
         $this->validatePegawaiAbsensi(
             $proyek,
             $validated['absensi']
         );
 
-        /*
-         * Pastikan belum ada laporan.
-         *
-         * DB unique constraint tetap menjadi lapisan
-         * perlindungan utama terhadap race condition.
-         */
         if (
             LaporanHarian::where('proyek_id', $proyek->id)
             ->where('tanggal', $tanggalHariIni)
@@ -424,10 +401,6 @@ class AbsensiController extends Controller
         $pathFotoPagi = null;
 
         try {
-            /*
-             * Simpan file sebelum transaction,
-             * tetapi akan dihapus jika transaction gagal.
-             */
             $pathFotoPagi = $request
                 ->file('foto_pagi')
                 ->store(
@@ -479,10 +452,6 @@ class AbsensiController extends Controller
                 }
             });
         } catch (QueryException $e) {
-            /*
-             * Kemungkinan besar terjadi karena laporan
-             * dibuat oleh request lain pada waktu yang sama.
-             */
             if ($pathFotoPagi) {
                 Storage::disk('public')->delete($pathFotoPagi);
             }
@@ -526,7 +495,6 @@ class AbsensiController extends Controller
     /**
      * Simpan laporan sore + progres + absensi final.
      */
-
     public function storeSore(
         Request $request,
         Proyek $proyek,
@@ -537,15 +505,14 @@ class AbsensiController extends Controller
         $isSusulan = $laporan !== null;
 
         /*
-    |--------------------------------------------------------------------------
-    | 1. VALIDASI AKSES DAN LAPORAN
-    |--------------------------------------------------------------------------
-    */
+        |--------------------------------------------------------------------------
+        | 1. VALIDASI AKSES DAN LAPORAN
+        |--------------------------------------------------------------------------
+        */
 
         if ($isSusulan) {
             $pegawai = $this->getPegawaiPengawas();
 
-            // Pastikan laporan milik proyek dan Pengawas yang berwenang.
             abort_unless(
                 (int) $laporan->proyek_id === (int) $proyek->id
                     && (int) $laporan->pegawai_id === (int) $pegawai->id
@@ -556,7 +523,6 @@ class AbsensiController extends Controller
                 'Anda tidak memiliki akses ke laporan ini.'
             );
 
-            // Laporan susulan hanya berlaku untuk tanggal sebelumnya.
             abort_unless(
                 Carbon::parse($laporan->tanggal)->lt(Carbon::today()),
                 422,
@@ -565,7 +531,6 @@ class AbsensiController extends Controller
 
             $laporan->load('absensis');
 
-            // Hanya laporan pagi yang belum selesai atau ditolak yang dapat diubah.
             abort_unless(
                 in_array(
                     $laporan->status_validasi,
@@ -576,7 +541,6 @@ class AbsensiController extends Controller
                 'Laporan ini sudah dikirim atau tidak dapat diubah.'
             );
         } else {
-            // Pertahankan validasi untuk absensi sore biasa.
             $this->ensureProyekAktif($proyek);
             $this->ensureTanggalProyekAktif($proyek);
             $this->ensurePengawasDalamProyek($proyek);
@@ -594,7 +558,6 @@ class AbsensiController extends Controller
                 'Laporan absensi pagi hari ini belum dibuat.'
             );
 
-            // Jangan memproses laporan hari ini yang sudah dikirim.
             abort_unless(
                 in_array(
                     $laporan->status_validasi,
@@ -607,10 +570,10 @@ class AbsensiController extends Controller
         }
 
         /*
-    |--------------------------------------------------------------------------
-    | 2. VALIDASI INPUT
-    |--------------------------------------------------------------------------
-    */
+        |--------------------------------------------------------------------------
+        | 2. VALIDASI INPUT
+        |--------------------------------------------------------------------------
+        */
 
         $validated = $request->validate([
             'foto_sore' => [
@@ -659,10 +622,10 @@ class AbsensiController extends Controller
         ]);
 
         /*
-    |--------------------------------------------------------------------------
-    | 3. VALIDASI KESESUAIAN PEGAWAI
-    |--------------------------------------------------------------------------
-    */
+        |--------------------------------------------------------------------------
+        | 3. VALIDASI KESESUAIAN PEGAWAI
+        |--------------------------------------------------------------------------
+        */
 
         if (!$isSusulan) {
             $this->validatePegawaiAbsensi(
@@ -677,10 +640,10 @@ class AbsensiController extends Controller
         );
 
         /*
-    |--------------------------------------------------------------------------
-    | 4. VALIDASI ITEM PEKERJAAN
-    |--------------------------------------------------------------------------
-    */
+        |--------------------------------------------------------------------------
+        | 4. VALIDASI ITEM PEKERJAAN
+        |--------------------------------------------------------------------------
+        */
 
         $semuaItemPekerjaan = ItemPekerjaan::where(
             'proyek_id',
@@ -709,10 +672,10 @@ class AbsensiController extends Controller
         );
 
         /*
-    |--------------------------------------------------------------------------
-    | 5. SIMPAN FOTO SORE
-    |--------------------------------------------------------------------------
-    */
+        |--------------------------------------------------------------------------
+        | 5. SIMPAN FOTO SORE
+        |--------------------------------------------------------------------------
+        */
 
         $pathFotoSore = null;
 
@@ -728,10 +691,10 @@ class AbsensiController extends Controller
             }
 
             /*
-        |--------------------------------------------------------------------------
-        | 6. SIMPAN LAPORAN DALAM TRANSAKSI
-        |--------------------------------------------------------------------------
-        */
+            |--------------------------------------------------------------------------
+            | 6. SIMPAN LAPORAN DALAM TRANSAKSI
+            |--------------------------------------------------------------------------
+            */
 
             DB::transaction(function () use (
                 $validated,
@@ -743,27 +706,18 @@ class AbsensiController extends Controller
             ) {
                 $kegiatanFinal = $validated['kegiatan'];
 
-                /*
-             * ABSENSI SORE BIASA
-             *
-             * Progres proyek diperbarui hanya untuk laporan hari ini.
-             */
-
                 if (!$isSusulan) {
                     $catatanProgres = '';
                     $snapshotRiwayat = [];
 
                     foreach ($semuaItemPekerjaan as $item) {
-                        // Nilai awal selalu mengambil progres terakhir yang disetujui.
                         $progresSebelumnya = (float) $item->progres_sekarang;
 
-                        // Nilai progres yang diajukan Pengawas.
                         $nilaiProgresBaru = (float) (
                             $validated['progres'][$item->id]
                             ?? $progresSebelumnya
                         );
 
-                        // Catat perubahan progres untuk laporan.
                         if ($progresSebelumnya !== $nilaiProgresBaru) {
                             $catatanProgres .=
                                 "\n- "
@@ -775,7 +729,6 @@ class AbsensiController extends Controller
                                 . '%';
                         }
 
-                        // Simpan pengajuan progres, BUKAN ke ItemPekerjaan.
                         $snapshotRiwayat[] = [
                             'item_pekerjaan_id' => $item->id,
                             'nama_pekerjaan' => $item->nama_pekerjaan,
@@ -783,7 +736,6 @@ class AbsensiController extends Controller
                         ];
                     }
 
-                    // Hindari menumpuk catatan progres lama.
                     $bagianAtas = explode(
                         'PENCAPAIAN PROGRES HARIAN:',
                         $kegiatanFinal
@@ -803,7 +755,6 @@ class AbsensiController extends Controller
                         'status_validasi' => 'Menunggu Persetujuan',
                     ]);
                 } else {
-                    // Laporan susulan tidak mengubah progres proyek terkini.
                     $laporan->update([
                         'foto_sore' => $pathFotoSore,
                         'kegiatan' => $kegiatanFinal,
@@ -812,10 +763,10 @@ class AbsensiController extends Controller
                 }
 
                 /*
-            |--------------------------------------------------------------------------
-            | 7. PERBARUI ABSENSI PEGAWAI
-            |--------------------------------------------------------------------------
-            */
+                |--------------------------------------------------------------------------
+                | 7. PERBARUI ABSENSI PEGAWAI
+                |--------------------------------------------------------------------------
+                */
 
                 foreach ($validated['absensi'] as $pegawaiId => $data) {
                     $durasiFinal = $data['status'] === 'Hadir'
@@ -831,7 +782,6 @@ class AbsensiController extends Controller
                             'status_validasi' => 'Menunggu Persetujuan',
                         ]);
 
-                    // Mencegah data pegawai di luar laporan ikut diproses.
                     if ($jumlahDiubah === 0) {
                         throw new \RuntimeException(
                             'Data absensi pegawai tidak ditemukan dalam laporan.'
@@ -855,10 +805,10 @@ class AbsensiController extends Controller
         }
 
         /*
-    |--------------------------------------------------------------------------
-    | 8. REDIRECT SETELAH BERHASIL
-    |--------------------------------------------------------------------------
-    */
+        |--------------------------------------------------------------------------
+        | 8. REDIRECT SETELAH BERHASIL
+        |--------------------------------------------------------------------------
+        */
 
         return redirect()
             ->route(
@@ -874,39 +824,37 @@ class AbsensiController extends Controller
             );
     }
 
-
     /*
     |--------------------------------------------------------------------------
     | ADMIN - GLOBAL ATTENDANCE
     |--------------------------------------------------------------------------
     */
 
+    /**
+     * Halaman utama Manajemen Absensi Karyawan.
+     */
     public function indexAbsensiGlobal(Request $request)
     {
         $this->authorizeAdmin();
 
         $validated = $request->validate([
-            'mode' => [
+            'mode' => ['nullable', 'in:harian,bulanan'],
+            'filter_tanggal' => ['nullable', 'date'],
+            'filter_bulan' => ['nullable', 'date_format:Y-m'],
+            'filter_pegawai' => ['nullable', 'integer', 'exists:pegawais,id'],
+            'filter_status' => [
                 'nullable',
-                'in:harian,bulanan',
-            ],
-            'filter_tanggal' => [
-                'nullable',
-                'date',
-            ],
-            'filter_bulan' => [
-                'nullable',
-                'date_format:Y-m',
+                'in:Belum Lengkap,Full,Setengah Hari,Alfa',
             ],
         ]);
 
         $mode = $validated['mode'] ?? 'harian';
 
         $tanggalFilter = $validated['filter_tanggal']
-            ?? Carbon::today()->format('Y-m-d');
+            ?? Carbon::now('Asia/Makassar')->format('Y-m-d');
 
         $bulanFilter = $validated['filter_bulan']
-            ?? Carbon::now()->format('Y-m');
+            ?? Carbon::now('Asia/Makassar')->format('Y-m');
 
         $tanggalAwal = Carbon::createFromFormat('Y-m', $bulanFilter)
             ->startOfMonth()
@@ -917,86 +865,213 @@ class AbsensiController extends Controller
             ->format('Y-m-d');
 
         /*
-    |--------------------------------------------------------------------------
-    | ABSENSI HARIAN
-    |--------------------------------------------------------------------------
-    */
+        |--------------------------------------------------------------------------
+        | PEGAWAI YANG WAJIB ABSENSI
+        |--------------------------------------------------------------------------
+        */
+
+        $pegawaiWajib = Pegawai::query()
+            ->where('status', 'aktif')
+            ->whereHas('jabatan')
+            ->whereDoesntHave('user', function ($query) {
+                $query->where('role', 'super_admin');
+            });
+
+        $totalPegawaiWajib = $pegawaiWajib->count();
+
+        /*
+        |--------------------------------------------------------------------------
+        | DATA ABSENSI HARIAN
+        |--------------------------------------------------------------------------
+        */
+
+        $absensiHarian = AbsensiKaryawan::with([
+            'pegawai.jabatan',
+            'pegawai.user',
+            'sesiAbsensi.proyek',
+            'sesiAbsensi.validator',
+            'sesiAbsensi.riwayatValidasi.validator',
+            'statusIzin.pencatat',
+        ])
+            ->whereDate('tanggal', $tanggalFilter)
+            ->when(
+                $validated['filter_pegawai'] ?? null,
+                fn($query, $pegawaiId) => $query->where(
+                    'pegawai_id',
+                    $pegawaiId
+                )
+            )
+            ->when(
+                $validated['filter_status'] ?? null,
+                fn($query, $status) => $query->where(
+                    'status_harian',
+                    $status
+                )
+            )
+            ->whereHas('pegawai', function ($query) {
+                $query->where('status', 'aktif')
+                    ->whereDoesntHave('user', function ($userQuery) {
+                        $userQuery->where('role', 'super_admin');
+                    });
+            })
+            ->orderBy('tanggal', 'desc')
+            ->get();
+
+        /*
+        |--------------------------------------------------------------------------
+        | SESI YANG MENUNGGU VALIDASI
+        |--------------------------------------------------------------------------
+        */
+
+        $sesiMenunggu = AbsensiKaryawanSesi::with([
+            'absensiKaryawan.pegawai.jabatan',
+            'absensiKaryawan.pegawai.user',
+            'proyek',
+        ])
+            ->where('status_validasi', 'Menunggu Persetujuan')
+            ->whereHas('absensiKaryawan', function ($query) use ($tanggalFilter) {
+                $query->whereDate('tanggal', $tanggalFilter)
+                    ->whereHas('pegawai', function ($pegawaiQuery) {
+                        $pegawaiQuery->where('status', 'aktif')
+                            ->whereDoesntHave('user', function ($userQuery) {
+                                $userQuery->where('role', 'super_admin');
+                            });
+                    });
+            })
+            ->orderBy('waktu_absen')
+            ->get();
+
+        /*
+        |--------------------------------------------------------------------------
+        | RINGKASAN ABSENSI HARIAN
+        |--------------------------------------------------------------------------
+        */
+
+        $totalFull = $absensiHarian
+            ->where('status_harian', 'Full')
+            ->count();
+
+        $totalSetengahHari = $absensiHarian
+            ->where('status_harian', 'Setengah Hari')
+            ->count();
+
+        $totalAlfa = $absensiHarian
+            ->where('status_harian', 'Alfa')
+            ->count();
+
+        $totalBelumLengkap = $absensiHarian
+            ->where('status_harian', 'Belum Lengkap')
+            ->count();
+
+        $totalTerlambat = AbsensiKaryawanSesi::whereHas(
+            'absensiKaryawan',
+            function ($query) use ($tanggalFilter) {
+                $query->whereDate('tanggal', $tanggalFilter);
+            }
+        )
+            ->where('terlambat_menit', '>', 0)
+            ->count();
+
+        /*
+        |--------------------------------------------------------------------------
+        | DATA ABSENSI BULANAN
+        |--------------------------------------------------------------------------
+        */
+
+        $absensiBulanan = AbsensiKaryawan::with([
+            'pegawai.jabatan',
+            'pegawai.user',
+            'sesiAbsensi.proyek',
+        ])
+            ->whereBetween('tanggal', [$tanggalAwal, $tanggalAkhir])
+            ->whereHas('pegawai', function ($query) {
+                $query->where('status', 'aktif')
+                    ->whereDoesntHave('user', function ($userQuery) {
+                        $userQuery->where('role', 'super_admin');
+                    });
+            })
+            ->when(
+                $validated['filter_pegawai'] ?? null,
+                fn($query, $pegawaiId) => $query->where(
+                    'pegawai_id',
+                    $pegawaiId
+                )
+            )
+            ->orderBy('tanggal', 'desc')
+            ->get();
+
+        /*
+        |--------------------------------------------------------------------------
+        | DATA FILTER PEGAWAI
+        |--------------------------------------------------------------------------
+        */
+
+        $daftarPegawai = (clone $pegawaiWajib)
+            ->with('jabatan')
+            ->orderBy('nama')
+            ->get();
+
+        /*
+|--------------------------------------------------------------------------
+| REKAPITULASI ABSENSI BULANAN PER PEGAWAI
+|--------------------------------------------------------------------------
+*/
+
+        $rekapAbsensiBulanan = $daftarPegawai->map(function ($pegawai) use ($absensiBulanan) {
+            $riwayatPegawai = $absensiBulanan
+                ->where('pegawai_id', $pegawai->id);
+
+            // Jumlah hari hadir:
+            // Minimal memiliki satu sesi yang sudah disetujui.
+            $totalHadir = $riwayatPegawai
+                ->filter(function ($absensi) {
+                    return $absensi->sesiAbsensi->contains(function ($sesi) {
+                        return $sesi->status_validasi === 'Disetujui';
+                    });
+                })
+                ->pluck('tanggal')
+                ->map(fn($tanggal) => Carbon::parse($tanggal)->toDateString())
+                ->unique()
+                ->count();
+
+            // Jumlah kejadian terlambat:
+            // Hanya menghitung sesi pagi yang sudah disetujui.
+            $jumlahTerlambat = $riwayatPegawai
+                ->flatMap(fn($absensi) => $absensi->sesiAbsensi)
+                ->filter(function ($sesi) {
+                    return $sesi->sesi === 'pagi'
+                        && $sesi->status_validasi === 'Disetujui'
+                        && (int) $sesi->terlambat_menit > 0;
+                })
+                ->count();
+
+            // Total durasi lembur:
+            // Hanya menghitung sesi sore yang sudah disetujui.
+            $totalLemburMenit = $riwayatPegawai
+                ->flatMap(fn($absensi) => $absensi->sesiAbsensi)
+                ->filter(function ($sesi) {
+                    return $sesi->sesi === 'sore'
+                        && $sesi->status_validasi === 'Disetujui';
+                })
+                ->sum('durasi_lembur_menit');
+
+            return (object) [
+                'pegawai' => $pegawai,
+                'total_hadir' => $totalHadir,
+                'jumlah_terlambat' => $jumlahTerlambat,
+                'total_lembur_menit' => (int) $totalLemburMenit,
+            ];
+        });
+
+        /*
+        |--------------------------------------------------------------------------
+        | KOMPATIBILITAS SEMENTARA DENGAN BLADE LAMA
+        |--------------------------------------------------------------------------
+        */
 
         $draftLaporan = collect();
         $laporanValid = collect();
-
-        if ($mode === 'harian') {
-            $draftLaporan = LaporanHarian::with([
-                'proyek',
-                'pegawai.user',
-                'absensis.pegawai',
-            ])
-                ->where('status_validasi', 'Menunggu Persetujuan')
-                ->orderBy('tanggal', 'desc')
-                ->orderBy('id', 'desc')
-                ->get();
-
-            $laporanValid = LaporanHarian::with([
-                'proyek',
-                'pegawai.user',
-                'absensis.pegawai',
-            ])
-                ->whereDate('tanggal', $tanggalFilter)
-                ->where('status_validasi', 'Disetujui')
-                ->orderBy('tanggal', 'desc')
-                ->orderBy('id', 'desc')
-                ->get();
-        }
-
-        /*
-    |--------------------------------------------------------------------------
-    | RIWAYAT ABSENSI BULANAN
-    |--------------------------------------------------------------------------
-    */
-
         $proyekBulanan = collect();
-
-        if ($mode === 'bulanan') {
-            $proyekBulanan = Proyek::query()
-                ->whereHas('laporanHarians', function ($query) use (
-                    $tanggalAwal,
-                    $tanggalAkhir
-                ) {
-                    $query
-                        ->whereBetween('tanggal', [
-                            $tanggalAwal,
-                            $tanggalAkhir,
-                        ])
-                        ->where('status_validasi', 'Disetujui');
-                })
-                ->withCount([
-                    'laporanHarians as total_laporan_bulanan' => function ($query) use (
-                        $tanggalAwal,
-                        $tanggalAkhir
-                    ) {
-                        $query
-                            ->whereBetween('tanggal', [
-                                $tanggalAwal,
-                                $tanggalAkhir,
-                            ])
-                            ->where('status_validasi', 'Disetujui');
-                    },
-
-                    'absensis as total_absensi_bulanan' => function ($query) use (
-                        $tanggalAwal,
-                        $tanggalAkhir
-                    ) {
-                        $query
-                            ->whereBetween('tanggal', [
-                                $tanggalAwal,
-                                $tanggalAkhir,
-                            ])
-                            ->where('status_validasi', 'Disetujui');
-                    },
-                ])
-                ->orderBy('nama_proyek')
-                ->get();
-        }
 
         return view(
             'admin.manajemen-absensi',
@@ -1006,144 +1081,166 @@ class AbsensiController extends Controller
                 'bulanFilter',
                 'draftLaporan',
                 'laporanValid',
-                'proyekBulanan'
+                'proyekBulanan',
+                'absensiHarian',
+                'absensiBulanan',
+                'rekapAbsensiBulanan',
+                'sesiMenunggu',
+                'daftarPegawai',
+                'totalPegawaiWajib',
+                'totalFull',
+                'totalSetengahHari',
+                'totalAlfa',
+                'totalBelumLengkap',
+                'totalTerlambat'
             )
         );
     }
 
     /**
-     * Normalisasi tanggal dari URL menjadi Y-m-d.
-     * Menerima "2026-10-08" maupun "2026-10-08 00:00:00".
+     * Memastikan Admin tidak memvalidasi absensinya sendiri.
      */
-    private function normalisasiTanggal(string $tanggal): string
-    {
-        try {
-            return Carbon::parse($tanggal)->format('Y-m-d');
-        } catch (Throwable $e) {
-            abort(422, 'Format tanggal tidak valid.');
+    private function pastikanBolehValidasiSesi(
+        AbsensiKaryawanSesi $sesi
+    ): void {
+        $user = Auth::user();
+
+        abort_unless(
+            $user && in_array(
+                $user->role,
+                ['admin', 'super_admin'],
+                true
+            ),
+            403,
+            'Anda tidak memiliki akses untuk memvalidasi absensi.'
+        );
+
+        $sesi->loadMissing('absensiKaryawan.pegawai.user');
+
+        if ($user->role === 'admin') {
+            $pemilikUserId = $sesi->absensiKaryawan
+                ->pegawai
+                ->user_id;
+
+            abort_if(
+                $pemilikUserId !== null
+                    && (int) $pemilikUserId === (int) $user->id,
+                403,
+                'Admin tidak dapat memvalidasi absensinya sendiri.'
+            );
         }
     }
 
-
-    public function setujuiAbsensi($proyek, $tanggal)
-    {
+    /**
+     * Menyetujui satu sesi absensi karyawan.
+     */
+    public function setujuiAbsensi(
+        Request $request,
+        AbsensiKaryawanSesi $sesi
+    ) {
         $this->authorizeAdmin();
 
-        $tanggalValid = $this->normalisasiTanggal($tanggal);
+        $validated = $request->validate([
+            'catatan' => ['nullable', 'string', 'max:1000'],
+        ]);
 
-        $laporan = LaporanHarian::where('proyek_id', $proyek)
-            ->whereDate('tanggal', $tanggalValid)
-            ->first();
-
-        abort_if(!$laporan, 404, 'Laporan harian tidak ditemukan.');
-
-        abort_unless(
-            $laporan->status_validasi === 'Menunggu Persetujuan',
-            422,
-            'Laporan ini tidak sedang menunggu persetujuan.'
-        );
-
-        DB::transaction(function () use ($laporan) {
-
-            // Ambil ulang laporan dengan penguncian agar tidak
-            // terjadi persetujuan ganda secara bersamaan.
-            $laporan = LaporanHarian::whereKey($laporan->id)
+        DB::transaction(function () use ($sesi, $validated) {
+            $sesi = AbsensiKaryawanSesi::whereKey($sesi->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            $this->pastikanBolehValidasiSesi($sesi);
+
             abort_unless(
-                $laporan->status_validasi === 'Menunggu Persetujuan',
+                $sesi->status_validasi === 'Menunggu Persetujuan',
                 422,
-                'Laporan ini sudah diproses sebelumnya.'
+                'Sesi absensi ini sudah diproses sebelumnya.'
             );
 
-            /*
-        |--------------------------------------------------------------------------
-        | TERAPKAN PROGRES YANG DISETUJUI
-        |--------------------------------------------------------------------------
-        */
+            $waktuValidasi = Carbon::now('Asia/Makassar');
 
-            $snapshot = $laporan->progres_snapshot ?? [];
-
-            foreach ($snapshot as $itemSnapshot) {
-                $itemId = $itemSnapshot['item_pekerjaan_id'] ?? null;
-                $nilaiProgres = $itemSnapshot['progres'] ?? null;
-
-                if ($itemId === null || $nilaiProgres === null) {
-                    continue;
-                }
-
-                // Pastikan item benar-benar milik proyek laporan ini.
-                $item = ItemPekerjaan::where('id', $itemId)
-                    ->where('proyek_id', $laporan->proyek_id)
-                    ->lockForUpdate()
-                    ->first();
-
-                if (!$item) {
-                    continue;
-                }
-
-                $item->update([
-                    'progres_sekarang' => $nilaiProgres,
-                ]);
-            }
-
-            /*
-        |--------------------------------------------------------------------------
-        | SETUJUI LAPORAN DAN ABSENSI
-        |--------------------------------------------------------------------------
-        */
-
-            $laporan->update([
+            $sesi->update([
                 'status_validasi' => 'Disetujui',
+                'divalidasi_oleh' => Auth::id(),
+                'divalidasi_pada' => $waktuValidasi,
+                'catatan_validasi' => $validated['catatan'] ?? null,
             ]);
 
-            Absensi::where('laporan_harian_id', $laporan->id)
-                ->update([
-                    'status_validasi' => 'Disetujui',
-                ]);
-        });
+            $sesi->riwayatValidasi()->create([
+                'validator_id' => Auth::id(),
+                'aksi' => 'Disetujui',
+                'catatan' => $validated['catatan'] ?? null,
+                'divalidasi_pada' => $waktuValidasi,
+            ]);
 
-        return redirect()
-            ->route('admin.absensi.index', [
-                'filter_tanggal' => $tanggalValid,
-            ])
-            ->with(
-                'success',
-                'Laporan Harian, progres, foto, dan data absensi berhasil disetujui!'
+            $absensi = AbsensiKaryawan::findOrFail(
+                $sesi->absensi_karyawan_id
             );
-    }
 
-
-    public function tolakAbsensi($proyek, $tanggal)
-    {
-        $this->authorizeAdmin();
-
-        $tanggalValid = $this->normalisasiTanggal($tanggal);
-
-        $laporan = LaporanHarian::where('proyek_id', $proyek)
-            ->whereDate('tanggal', $tanggalValid)
-            ->first();
-
-        abort_if(!$laporan, 404, 'Laporan harian tidak ditemukan.');
-
-        abort_unless(
-            $laporan->status_validasi === 'Menunggu Persetujuan',
-            422,
-            'Laporan ini tidak sedang menunggu persetujuan.'
-        );
-
-        DB::transaction(function () use ($laporan) {
-            $laporan->update(['status_validasi' => 'Ditolak']);
-
-            Absensi::where('laporan_harian_id', $laporan->id)
-                ->update(['status_validasi' => 'Ditolak']);
+            $this->hitungUlangStatusHarian($absensi);
         });
 
         return redirect()
             ->route('admin.absensi.index')
-            ->with('error', 'Laporan dan Absensi ditolak. Pengawas dapat memperbaikinya dan mengirim ulang.');
+            ->with('success', 'Sesi absensi berhasil disetujui.');
     }
+
+    /**
+     * Menolak satu sesi absensi karyawan.
+     */
+    public function tolakAbsensi(
+        Request $request,
+        AbsensiKaryawanSesi $sesi
+    ) {
+        $this->authorizeAdmin();
+
+        $validated = $request->validate([
+            'catatan' => ['required', 'string', 'max:1000'],
+        ], [
+            'catatan.required' => 'Alasan penolakan wajib diisi.',
+        ]);
+
+        DB::transaction(function () use ($sesi, $validated) {
+            $sesi = AbsensiKaryawanSesi::whereKey($sesi->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $this->pastikanBolehValidasiSesi($sesi);
+
+            abort_unless(
+                $sesi->status_validasi === 'Menunggu Persetujuan',
+                422,
+                'Sesi absensi ini sudah diproses sebelumnya.'
+            );
+
+            $waktuValidasi = Carbon::now('Asia/Makassar');
+
+            $sesi->update([
+                'status_validasi' => 'Ditolak',
+                'divalidasi_oleh' => Auth::id(),
+                'divalidasi_pada' => $waktuValidasi,
+                'catatan_validasi' => $validated['catatan'],
+            ]);
+
+            $sesi->riwayatValidasi()->create([
+                'validator_id' => Auth::id(),
+                'aksi' => 'Ditolak',
+                'catatan' => $validated['catatan'],
+                'divalidasi_pada' => $waktuValidasi,
+            ]);
+
+            $absensi = AbsensiKaryawan::findOrFail(
+                $sesi->absensi_karyawan_id
+            );
+
+            $this->hitungUlangStatusHarian($absensi);
+        });
+
+        return redirect()
+            ->route('admin.absensi.index')
+            ->with('success', 'Sesi absensi berhasil ditolak.');
+    }
+
     /*
     |--------------------------------------------------------------------------
     | ADMIN - DETAIL ABSENSI PROYEK
@@ -1202,6 +1299,102 @@ class AbsensiController extends Controller
             )
         );
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | DAILY ATTENDANCE STATUS
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * Menghitung ulang status harian berdasarkan sesi yang disetujui
+     * dan jadwal Kalender Kerja yang sudah dipublikasikan.
+     */
+    private function hitungUlangStatusHarian(
+        AbsensiKaryawan $absensi
+    ): void {
+        $absensi->load('sesiAbsensi');
+
+        $tanggal = $absensi->tanggal->toDateString();
+
+        $sekarang = Carbon::now('Asia/Makassar');
+
+        $sudahDitutup = $sekarang->toDateString() > $tanggal;
+
+        /*
+        |--------------------------------------------------------------------------
+        | 1. AMBIL JADWAL KERJA
+        |--------------------------------------------------------------------------
+        */
+
+        $jadwal = $this->getJadwalKerjaTanggal($tanggal);
+
+        $kalenderSudahDipublikasikan = $jadwal !== null;
+
+        $hariLibur = $kalenderSudahDipublikasikan
+            && $jadwal->jenis_hari === 'libur';
+
+        $hariKerja = $kalenderSudahDipublikasikan
+            && $jadwal->jenis_hari === 'kerja';
+
+        /*
+        |--------------------------------------------------------------------------
+        | 2. AMBIL SESI YANG SUDAH DISETUJUI
+        |--------------------------------------------------------------------------
+        */
+
+        $sesiDisetujui = $absensi->sesiAbsensi
+            ->where('status_validasi', 'Disetujui');
+
+        $sesiPagi = $sesiDisetujui
+            ->firstWhere('sesi', 'pagi');
+
+        $sesiSore = $sesiDisetujui
+            ->firstWhere('sesi', 'sore');
+
+        $jumlahSesiDisetujui = $sesiDisetujui->count();
+
+        /*
+        |--------------------------------------------------------------------------
+        | 3. TENTUKAN STATUS HARIAN
+        |--------------------------------------------------------------------------
+        */
+
+        if ($jumlahSesiDisetujui >= 2) {
+            $status = $sesiSore->waktu_absen->format('H:i:s') >= '17:00:00'
+                ? 'Full'
+                : 'Setengah Hari';
+        } elseif ($jumlahSesiDisetujui === 1) {
+            $status = $sudahDitutup
+                ? 'Setengah Hari'
+                : 'Belum Lengkap';
+        } else {
+            $status = (
+                $sudahDitutup
+                && $kalenderSudahDipublikasikan
+                && $hariKerja
+                && !$hariLibur
+            )
+                ? 'Alfa'
+                : 'Belum Lengkap';
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | 4. SIMPAN STATUS
+        |--------------------------------------------------------------------------
+        */
+
+        $absensi->update([
+            'status_harian' => $status,
+        ]);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | PENGAWAS - ABSENSI TERTUNDA
+    |--------------------------------------------------------------------------
+    */
 
     /**
      * Daftar absensi sore yang belum diselesaikan.

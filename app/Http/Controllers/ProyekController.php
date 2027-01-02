@@ -2,14 +2,13 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Pegawai;
 use App\Models\Proyek;
+use App\Services\ProyekHealthService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
-use App\Services\ProyekHealthService;
 
 class ProyekController extends Controller
 {
@@ -28,13 +27,11 @@ class ProyekController extends Controller
     /**
      * Menampilkan daftar proyek.
      */
-
-    /**
-     * Menampilkan daftar proyek.
-     */
     public function index(
         ProyekHealthService $proyekHealthService
     ): View {
+        $this->authorizeAdmin();
+
         $proyeks = Proyek::query()
             ->withSum([
                 'keuangans as total_pemasukan' => function ($query) {
@@ -57,7 +54,6 @@ class ProyekController extends Controller
             compact('proyeks')
         );
     }
-
 
     /**
      * Menyimpan proyek baru.
@@ -140,36 +136,15 @@ class ProyekController extends Controller
      */
     public function show(Proyek $proyek): View
     {
+        $this->authorizeAdmin();
+
         $proyek->load([
-            'pegawais.jabatan',
             'itemPekerjaans',
         ]);
 
-        $pekerjaPerJabatan = $proyek->pegawais
-            ->groupBy(function ($pegawai) {
-                return $pegawai->jabatan->nama_jabatan
-                    ?? 'Tanpa Jabatan';
-            });
-
-        $pegawaiTersedia = Pegawai::query()
-            ->where('status', 'aktif')
-            ->whereDoesntHave('proyeks', function ($query) {
-                $query->whereIn('status', [
-                    'Akan Dimulai',
-                    'Berjalan',
-                ]);
-            })
-            ->with('jabatan')
-            ->orderBy('nama')
-            ->get();
-
         return view(
             'admin.detail-manajemen-proyek',
-            compact(
-                'proyek',
-                'pekerjaPerJabatan',
-                'pegawaiTersedia'
-            )
+            compact('proyek')
         );
     }
 
@@ -238,6 +213,7 @@ class ProyekController extends Controller
         ]);
 
         if ($request->hasFile('gambar')) {
+            // Hapus gambar lama jika tersedia.
             if (
                 $proyek->gambar &&
                 Storage::disk('public')->exists($proyek->gambar)
@@ -247,6 +223,7 @@ class ProyekController extends Controller
                 );
             }
 
+            // Simpan gambar baru.
             $dataUpdate['gambar'] = $request
                 ->file('gambar')
                 ->store('gambar_proyek', 'public');
@@ -268,6 +245,7 @@ class ProyekController extends Controller
     ): RedirectResponse {
         $this->authorizeAdmin();
 
+        // Hapus gambar proyek jika tersedia.
         if (
             $proyek->gambar &&
             Storage::disk('public')->exists($proyek->gambar)
@@ -285,126 +263,5 @@ class ProyekController extends Controller
                 'success',
                 'Proyek berhasil dihapus.'
             );
-    }
-
-    /**
-     * Menugaskan pegawai ke proyek.
-     */
-    public function assignPegawai(
-        Request $request,
-        Proyek $proyek
-    ): RedirectResponse {
-        $this->authorizeAdmin();
-
-        $data = $request->validate([
-            'pegawai_id' => [
-                'required',
-                'exists:pegawais,id',
-            ],
-        ]);
-
-        $pegawai = Pegawai::query()
-            ->findOrFail($data['pegawai_id']);
-
-        /*
-        |--------------------------------------------------------------------------
-        | Pastikan pegawai aktif
-        |--------------------------------------------------------------------------
-        */
-
-        if ($pegawai->status !== 'aktif') {
-            return back()->with(
-                'error',
-                "Pegawai {$pegawai->nama} tidak dapat "
-                    . "ditugaskan karena statusnya tidak aktif."
-            );
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Cek apakah pegawai sudah berada di proyek aktif lain
-        |--------------------------------------------------------------------------
-        */
-
-        $proyekAktifLain = $pegawai
-            ->proyeks()
-            ->whereIn('status', [
-                'Akan Dimulai',
-                'Berjalan',
-            ])
-            ->where('proyeks.id', '!=', $proyek->id)
-            ->first();
-
-        if ($proyekAktifLain) {
-            return back()->with(
-                'error',
-                "Gagal! {$pegawai->nama} sedang ditugaskan "
-                    . "di proyek {$proyekAktifLain->nama_proyek}."
-            );
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Cek duplikasi assignment
-        |--------------------------------------------------------------------------
-        */
-
-        $sudahDitugaskan = $proyek
-            ->pegawais()
-            ->whereKey($pegawai->id)
-            ->exists();
-
-        if ($sudahDitugaskan) {
-            return back()->with(
-                'error',
-                "Pegawai {$pegawai->nama} sudah "
-                    . "ditugaskan ke proyek ini."
-            );
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Assign pegawai
-        |--------------------------------------------------------------------------
-        */
-
-        $proyek->pegawais()->syncWithoutDetaching([
-            $pegawai->id,
-        ]);
-
-        return back()->with(
-            'success',
-            'Pegawai berhasil ditugaskan ke proyek.'
-        );
-    }
-
-    /**
-     * Mengeluarkan pegawai dari proyek.
-     */
-    public function removePegawai(
-        Proyek $proyek,
-        Pegawai $pegawai
-    ): RedirectResponse {
-        $this->authorizeAdmin();
-
-        $terdaftar = $proyek
-            ->pegawais()
-            ->whereKey($pegawai->id)
-            ->exists();
-
-        if (!$terdaftar) {
-            return back()->with(
-                'error',
-                'Pegawai tersebut tidak terdaftar '
-                    . 'pada proyek ini.'
-            );
-        }
-
-        $proyek->pegawais()->detach($pegawai->id);
-
-        return back()->with(
-            'success',
-            'Pegawai berhasil dikeluarkan dari proyek.'
-        );
     }
 }

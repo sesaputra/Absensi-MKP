@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class KeuanganProyek extends Model
 {
@@ -21,6 +22,7 @@ class KeuanganProyek extends Model
         'tanggal',
         'keterangan',
         'bukti_file',
+        'metode_pembayaran',
     ];
 
     protected $casts = [
@@ -35,11 +37,23 @@ class KeuanganProyek extends Model
     {
         return $this->belongsTo(Proyek::class);
     }
+
+    /**
+     * Relasi kasbon.
+     */
     public function kasbon(): BelongsTo
     {
-        return $this->belongsTo(
-            Kasbon::class,
-            'kasbon_id'
+        return $this->belongsTo(Kasbon::class, 'kasbon_id');
+    }
+
+    /**
+     * Riwayat pembayaran piutang yang terkait.
+     */
+    public function pembayaranPiutang(): HasOne
+    {
+        return $this->hasOne(
+            pembayaranPiutang::class,
+            'keuangan_proyek_id'
         );
     }
 }

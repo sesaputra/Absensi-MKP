@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Pegawai extends Model
 {
@@ -37,6 +38,25 @@ class Pegawai extends Model
             'pegawai_proyek',
             'pegawai_id',
             'proyek_id'
+        );
+    }
+
+    /**
+     * Absensi pekerja pada proyek.
+     */
+    public function absensis(): HasMany
+    {
+        return $this->hasMany(Absensi::class);
+    }
+
+    /**
+     * Absensi pribadi pegawai.
+     */
+    public function absensiKaryawan(): HasMany
+    {
+        return $this->hasMany(
+            AbsensiKaryawan::class,
+            'pegawai_id'
         );
     }
 }

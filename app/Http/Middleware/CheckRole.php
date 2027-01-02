@@ -23,8 +23,11 @@ class CheckRole
             abort(401, 'Anda harus login terlebih dahulu.');
         }
 
-        // Periksa kembali kelayakan akun Pengawas.
-        if ($user->isPengawas() && !$user->canAccessSystem()) {
+        // Periksa kembali kelayakan akun Pengawas dan Karyawan.
+        if (
+            ($user->isPengawas() || $user->isKaryawan())
+            && !$user->canAccessSystem()
+        ) {
             Auth::logout();
 
             $request->session()->invalidate();
@@ -36,6 +39,7 @@ class CheckRole
                 ]);
         }
 
+        // Periksa hak akses berdasarkan role.
         if (!in_array($user->role, $roles, true)) {
             abort(403, 'Anda tidak memiliki hak akses.');
         }

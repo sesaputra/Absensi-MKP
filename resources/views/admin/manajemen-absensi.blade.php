@@ -1,1198 +1,1967 @@
-
 @extends('layouts.admin')
 
 @section('title', 'Manajemen Absensi')
 
 @section('content')
-
 @php
-    $mode = $mode ?? request('mode', 'harian');
-    $bulanFilter = $bulanFilter ?? now()->format('Y-m');
-    $tanggalFilter = $tanggalFilter ?? now()->format('Y-m-d');
+$mode = $mode ?? request('mode', 'harian');
+$tanggalFilter = $tanggalFilter ?? request('filter_tanggal', now()->format('Y-m-d'));
+$bulanFilter = $bulanFilter ?? now()->format('Y-m');
 
-    $totalMenunggu = $draftLaporan->count();
-    $totalDisetujui = $laporanValid->count();
+$isAdmin = auth()->check() && in_array(auth()->user()->role, ['admin', 'super_admin']);
 
-    $totalProyekBulanan = $proyekBulanan->count();
-    $totalLaporanBulanan = $proyekBulanan->sum('total_laporan_bulanan');
-    $totalAbsensiBulanan = $proyekBulanan->sum('total_absensi_bulanan');
+$namaSesi = [
+'pagi' => 'Absensi Pagi',
+'sore' => 'Absensi Sore',
+];
 
-    $isAdmin = auth()->check()
-        && in_array(auth()->user()->role, ['admin', 'super_admin']);
+/*
+|--------------------------------------------------------------------------
+| FORMAT DURASI
+|--------------------------------------------------------------------------
+*/
+
+$formatDurasi = function ($menit) {
+$menit = max(0, (int) $menit);
+
+if ($menit === 0) {
+return '-';
+}
+
+$jam = intdiv($menit, 60);
+$sisaMenit = $menit % 60;
+
+if ($jam > 0 && $sisaMenit > 0) {
+return "{$jam} jam {$sisaMenit} menit";
+}
+
+if ($jam > 0) {
+return "{$jam} jam";
+}
+
+return "{$sisaMenit} menit";
+};
+
+/*
+|--------------------------------------------------------------------------
+| HITUNG LEMBUR
+|--------------------------------------------------------------------------
+*/
+
+$hitungLembur = function ($sesi) {
+if (!$sesi || !$sesi->waktu_absen) {
+return 0;
+}
+
+$waktuAbsen = $sesi->waktu_absen;
+$batasLembur = $waktuAbsen->copy()->setTime(18, 0, 0);
+
+if ($waktuAbsen->lessThanOrEqualTo($batasLembur)) {
+return 0;
+}
+
+return $batasLembur->diffInMinutes($waktuAbsen);
+};
+
+/*
+|--------------------------------------------------------------------------
+| BADGE STATUS
+|--------------------------------------------------------------------------
+*/
+
+$badgeValidasi = function ($status) {
+return match ($status) {
+'Disetujui' => 'bg-emerald-50 text-emerald-700',
+'Ditolak' => 'bg-rose-50 text-rose-700',
+'Menunggu Persetujuan' => 'bg-amber-50 text-amber-700',
+default => 'bg-slate-100 text-slate-600',
+};
+};
+
+$badgeStatusHarian = function ($status) {
+return match ($status) {
+'Full' => 'bg-emerald-50 text-emerald-700 ring-emerald-100',
+'Setengah Hari' => 'bg-amber-50 text-amber-700 ring-amber-100',
+'Alfa' => 'bg-rose-50 text-rose-700 ring-rose-100',
+default => 'bg-slate-100 text-slate-600 ring-slate-200',
+};
+};
+
+/*
+|--------------------------------------------------------------------------
+| ANTREAN VALIDASI BERDASARKAN DATA ABSENSI HARIAN
+|--------------------------------------------------------------------------
+|
+| Satu data AbsensiKaryawan mewakili satu karyawan pada satu tanggal.
+| Data dimasukkan ke antrean jika minimal ada satu sesi yang menunggu
+| persetujuan.
+|
+| Dengan cara ini, sesi pagi dan sore tetap dapat ditampilkan bersama,
+| meskipun salah satunya sudah disetujui atau ditolak.
+|
+*/
+
+$antreanValidasi = $absensiHarian
+->filter(function ($absensi) {
+return $absensi->sesiAbsensi->contains(function ($sesi) {
+return $sesi->status_validasi === 'Menunggu Persetujuan';
+});
+})
+->values();
+
+$totalSesiMenunggu = $sesiMenunggu->count();
 @endphp
 
-<div class="space-y-6">
+<div class="min-h-screen space-y-6  p-1 sm:p-2">
 
-    {{-- =========================================================
-        PAGE HEADER / BANNER
-    ========================================================== --}}
+    {{-- ========================================================= --}}
+    {{-- HEADER DAN STATISTIK --}}
+    {{-- ========================================================= --}}
+
     <section class="relative isolate overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
 
-        <div
-            class="absolute inset-0 -z-10 opacity-[0.025]"
-            style="
-                background-image:
-                    linear-gradient(rgba(15,23,42,.8) 1px, transparent 1px),
-                    linear-gradient(90deg, rgba(15,23,42,.8) 1px, transparent 1px);
-                background-size: 32px 32px;
-            ">
+    {{-- HEADER --}}
+    <div class="relative isolate overflow-hidden border-b border-slate-100">
+
+        {{-- BACKGROUND IMAGE --}}
+        <div class="absolute inset-0 bg-cover bg-center opacity-[0.06]"
+            style="background-image: url('{{ asset('images/flower-mkp.jpg') }}');">
+        </div>
+        {{-- WHITE OVERLAY --}}
+        <div class="absolute inset-0 bg-white/90"></div>
+        {{-- GRID OVERLAY --}}
+        <div class="absolute inset-0 opacity-[0.025]"
+            style="background-image: linear-gradient(to right, #64748b 1px, transparent 1px), linear-gradient(to bottom, #64748b 1px, transparent 1px); background-size: 32px 32px;">
         </div>
 
-        <div class="relative px-5 py-6 sm:px-8 sm:py-8">
+        {{-- HEADER CONTENT --}}
+        <div class="relative flex flex-col gap-5 px-5 py-6 sm:px-8 sm:py-8 lg:flex-row lg:items-center lg:justify-between">
 
-            <div class="flex flex-col gap-6">
-
-                {{-- Heading --}}
-                <div class="min-w-0">
-                    <div class="mb-3 flex items-center gap-2.5">
-                        <span class="h-2 w-2 rounded-full bg-slate-900"></span>
-
-                        <span class="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">
-                            Validasi Operasional
-                        </span>
-                    </div>
-
-                    <h1 class="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
-                        Manajemen Absensi
-                    </h1>
-
-                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-500 sm:text-[15px]">
-                        Tinjau laporan harian, periksa kehadiran tim lapangan,
-                        dan pantau riwayat kehadiran setiap proyek.
+            {{-- IDENTITAS HALAMAN --}}
+            <div class="min-w-0">
+                <div class="flex items-center gap-2.5">
+                    <span class="h-2 w-2 shrink-0 rounded-full bg-green-500"></span>
+                    <p class="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                        Administrasi & Pengelolaan Kehadiran
                     </p>
                 </div>
+                <h1 class="mt-2 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
+                    Manajemen Absensi
+                </h1>
+                <p class="mt-1.5 max-w-xl text-sm leading-6 text-slate-500 sm:text-[15px]">
+                    Kelola dan pantau kehadiran, keterlambatan, serta lembur karyawan secara terpusat.
+                </p>
+            </div>
 
-                {{-- Summary --}}
-                <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-
-                    @if($mode === 'harian')
-
-                        {{-- Menunggu --}}
-                        <div class="rounded-xl border border-slate-200/80 bg-white/90 px-4 py-4">
-                            <div class="flex items-center justify-between gap-2">
-                                <p class="text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-                                    Menunggu Validasi
-                                </p>
-
-                                <span class="h-2 w-2 rounded-full bg-amber-500"></span>
-                            </div>
-
-                            <p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-                                {{ number_format($totalMenunggu) }}
-                            </p>
-
-                            <p class="mt-1 text-xs text-slate-500 sm:text-sm">
-                                Laporan perlu diperiksa
-                            </p>
-                        </div>
-
-                        {{-- Disetujui --}}
-                        <div class="rounded-xl border border-slate-200/80 bg-white/90 px-4 py-4">
-                            <div class="flex items-center justify-between gap-2">
-                                <p class="text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-                                    Disetujui
-                                </p>
-
-                                <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
-                            </div>
-
-                            <p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-                                {{ number_format($totalDisetujui) }}
-                            </p>
-
-                            <p class="mt-1 text-xs text-slate-500 sm:text-sm">
-                                Laporan tervalidasi
-                            </p>
-                        </div>
-
-                        {{-- Sistem --}}
-                        <div class="rounded-xl border border-slate-200/80 bg-white/90 px-4 py-4">
-                            <div class="flex items-center justify-between gap-2">
-                                <p class="text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-                                    Sistem Operasional
-                                </p>
-
-                                <span class="h-2 w-2 rounded-full bg-slate-900"></span>
-                            </div>
-
-                            <p class="mt-2 text-lg font-semibold tracking-tight text-slate-900">
-                                Absensi Harian
-                            </p>
-
-                            <p class="mt-1 text-xs text-slate-500 sm:text-sm">
-                                Monitoring laporan lapangan
-                            </p>
-                        </div>
-
-                    @else
-
-                        {{-- Total Proyek --}}
-                        <div class="rounded-xl border border-slate-200/80 bg-white/90 px-4 py-4">
-                            <p class="text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-                                Proyek dengan Absensi
-                            </p>
-
-                            <p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-                                {{ number_format($totalProyekBulanan) }}
-                            </p>
-
-                            <p class="mt-1 text-xs text-slate-500 sm:text-sm">
-                                Proyek pada bulan terpilih
-                            </p>
-                        </div>
-
-                        {{-- Total Laporan --}}
-                        <div class="rounded-xl border border-slate-200/80 bg-white/90 px-4 py-4">
-                            <p class="text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-                                Laporan Disetujui
-                            </p>
-
-                            <p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-                                {{ number_format($totalLaporanBulanan) }}
-                            </p>
-
-                            <p class="mt-1 text-xs text-slate-500 sm:text-sm">
-                                Total laporan pada bulan terpilih
-                            </p>
-                        </div>
-
-                        {{-- Total Absensi --}}
-                        <div class="rounded-xl border border-slate-200/80 bg-white/90 px-4 py-4">
-                            <p class="text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-                                Data Kehadiran
-                            </p>
-
-                            <p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-                                {{ number_format($totalAbsensiBulanan) }}
-                            </p>
-
-                            <p class="mt-1 text-xs text-slate-500 sm:text-sm">
-                                Total catatan absensi disetujui
-                            </p>
-                        </div>
-
-                    @endif
-
+            {{-- INFORMASI PERIODE --}}
+            <div class="flex items-center gap-3 rounded-xl border border-slate-200 bg-white/90 px-4 py-3 shadow-sm backdrop-blur-sm lg:min-w-[230px]">
+                <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                    <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.8"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="5" width="18" height="16" rx="2" />
+                        <path d="M16 3v4M8 3v4M3 10h18" />
+                    </svg>
+                </div>
+                <div class="min-w-0">
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Periode Tampilan
+                    </p>
+                    <p class="mt-1 truncate text-sm font-semibold text-slate-800">
+                        {{ $mode === 'harian'
+                            ? \Illuminate\Support\Carbon::parse($tanggalFilter)->translatedFormat('d F Y')
+                            : \Illuminate\Support\Carbon::createFromFormat('Y-m', $bulanFilter)->translatedFormat('F Y') }}
+                    </p>
                 </div>
             </div>
         </div>
-    </section>
+    </div>
 
+    {{-- RINGKASAN STATISTIK --}}
+    <div class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:gap-4 sm:p-5">
 
-    {{-- =========================================================
-        NOTIFICATION
-    ========================================================== --}}
-    @if(session('success'))
-        <div class="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3.5">
-            <span class="mt-1 h-2 w-2 shrink-0 rounded-full bg-emerald-500"></span>
-
-            <p class="text-sm font-medium text-emerald-800">
-                {{ session('success') }}
+        {{-- MENUNGGU VALIDASI --}}
+        <div class="group rounded-xl border border-slate-200 bg-white p-4 transition hover:border-amber-200 hover:shadow-sm">
+            <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-medium text-slate-500 sm:text-sm">
+                    Menunggu Validasi
+                </p>
+                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.8"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 7v5l3 2" />
+                    </svg>
+                </span>
+            </div>
+            <p class="mt-3 text-2xl font-semibold tracking-tight tabular-nums text-slate-900">
+                {{ number_format($totalSesiMenunggu) }}
+            </p>
+            <p class="mt-1 text-xs text-slate-400">
+                Sesi perlu diperiksa
             </p>
         </div>
+
+        {{-- FULL DAY --}}
+        <div class="group rounded-xl border border-slate-200 bg-white p-4 transition hover:border-emerald-200 hover:shadow-sm">
+            <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-medium text-slate-500 sm:text-sm">
+                    Full Day
+                </p>
+                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="m5 12 4 4L19 6" />
+                    </svg>
+                </span>
+            </div>
+            <p class="mt-3 text-2xl font-semibold tracking-tight tabular-nums text-slate-900">
+                {{ number_format($totalFull ?? 0) }}
+            </p>
+            <p class="mt-1 text-xs text-slate-400">
+                Kehadiran penuh
+            </p>
+        </div>
+
+        {{-- SETENGAH HARI --}}
+        <div class="group rounded-xl border border-slate-200 bg-white p-4 transition hover:border-blue-200 hover:shadow-sm">
+            <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-medium text-slate-500 sm:text-sm">
+                    Setengah Hari
+                </p>
+                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.8"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 3a9 9 0 1 0 0 18V3Z" />
+                        <path d="M12 3a9 9 0 0 1 9 9h-9V3Z" />
+                    </svg>
+                </span>
+            </div>
+            <p class="mt-3 text-2xl font-semibold tracking-tight tabular-nums text-slate-900">
+                {{ number_format($totalSetengahHari ?? 0) }}
+            </p>
+            <p class="mt-1 text-xs text-slate-400">
+                Kehadiran sebagian
+            </p>
+        </div>
+
+        {{-- TERLAMBAT --}}
+        <div class="group rounded-xl border border-slate-200 bg-white p-4 transition hover:border-rose-200 hover:shadow-sm">
+            <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-medium text-slate-500 sm:text-sm">
+                    Terlambat
+                </p>
+                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.8"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 7v5l3 2" />
+                    </svg>
+                </span>
+            </div>
+            <p class="mt-3 text-2xl font-semibold tracking-tight tabular-nums text-slate-900">
+                {{ number_format($totalTerlambat ?? 0) }}
+            </p>
+            <p class="mt-1 text-xs text-slate-400">
+                Absensi pagi lewat 09.00
+            </p>
+        </div>
+    </div>
+</section>
+
+
+    {{-- ========================================================= --}}
+    {{-- NOTIFIKASI --}}
+    {{-- ========================================================= --}}
+
+    @if(session('success'))
+    <div class="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <span class="font-medium">{{ session('success') }}</span>
+    </div>
     @endif
 
     @if(session('error'))
-        <div class="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3.5">
-            <span class="mt-1 h-2 w-2 shrink-0 rounded-full bg-rose-500"></span>
-
-            <p class="text-sm font-medium text-rose-800">
-                {{ session('error') }}
-            </p>
-        </div>
+    <div class="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
+        {{ session('error') }}
+    </div>
     @endif
 
+    @if($errors->any())
+    <div class="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <p class="font-semibold">Ada data yang perlu diperiksa:</p>
 
-    {{-- =========================================================
-        NAVIGATION MODE
-    ========================================================== --}}
-    <section class="rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+        <ul class="mt-1 list-inside list-disc">
+            @foreach($errors->all() as $error)
+            <li>{{ $error }}</li>
+            @endforeach
+        </ul>
+    </div>
+    @endif
 
-        <div class="grid grid-cols-2 gap-2">
+    {{-- ========================================================= --}}
+    {{-- NAVIGASI --}}
+    {{-- ========================================================= --}}
 
-            {{-- Harian --}}
-            <a
-                href="{{ route('admin.absensi.index', ['mode' => 'harian']) }}"
-                class="flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition
-                {{ $mode === 'harian'
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900' }}">
+    <div class="inline-flex w-full rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm sm:w-auto">
+        <a href="{{ route('admin.absensi.index', ['mode' => 'harian']) }}"
+            class="flex flex-1 items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold transition sm:flex-none
+           {{ $mode === 'harian' ? 'bg-[#0c2340] text-white shadow-md shadow-slate-900/10' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800' }}">
+            Absensi Harian
+        </a>
 
-                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        stroke-width="1.8"
-                        d="M8 7V3m8 4V3M4 11h16M5 5h14a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1z" />
-                </svg>
+        <a href="{{ route('admin.absensi.index', ['mode' => 'bulanan']) }}"
+            class="flex flex-1 items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold transition sm:flex-none
+           {{ $mode === 'bulanan' ? 'bg-[#0c2340] text-white shadow-md shadow-slate-900/10' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800' }}">
+            Riwayat Bulanan
+        </a>
+    </div>
 
-                Absensi Harian
-            </a>
-
-            {{-- Bulanan --}}
-            <a
-                href="{{ route('admin.absensi.index', ['mode' => 'bulanan']) }}"
-                class="flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition
-                {{ $mode === 'bulanan'
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900' }}">
-
-                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        stroke-width="1.8"
-                        d="M4 5h16M4 10h16M4 15h10M4 20h10" />
-                </svg>
-
-                Riwayat Bulanan
-            </a>
-
-        </div>
-    </section>
-
-
-    {{-- =========================================================
-        MODE HARIAN
-    ========================================================== --}}
     @if($mode === 'harian')
 
-        {{-- =====================================================
-            PENDING VALIDATION
-        ====================================================== --}}
-        <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
 
-            {{-- Section Header --}}
-            <div class="flex flex-col gap-3 border-b border-slate-100 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+    {{-- ===================================================== --}}
+    {{-- ANTREAN VALIDASI ABSENSI --}}
+    {{-- ===================================================== --}}
 
-                <div>
-                    <div class="flex items-center gap-2.5">
-                        <span class="h-2 w-2 rounded-full bg-amber-500"></span>
+    <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
 
-                        <h2 class="text-base font-semibold tracking-tight text-slate-800 sm:text-lg">
-                            Menunggu Validasi
-                        </h2>
-                    </div>
+        <div class="flex flex-col gap-3 border-b border-slate-100 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="font-bold text-slate-900">
+                        Antrean Validasi Absensi
+                    </h2>
 
-                    <p class="mt-1.5 text-sm leading-6 text-slate-500">
-                        Periksa dokumentasi, catatan kegiatan, dan daftar kehadiran sebelum mengambil keputusan.
-                    </p>
+                    <span class="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">
+                        {{ $antreanValidasi->count() }} Karyawan
+                    </span>
                 </div>
 
-                <span class="inline-flex w-fit items-center rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700">
-                    {{ number_format($totalMenunggu) }} laporan
-                </span>
+                <p class="mt-1 text-sm text-slate-500">
+                    Periksa absensi pagi dan sore setiap karyawan. Validasi dilakukan secara terpisah untuk setiap sesi.
+                </p>
             </div>
 
-            <div class="space-y-4 p-4 sm:p-6">
+            <form action="{{ route('admin.absensi.index') }}" method="GET" class="flex flex-wrap items-end gap-2">
+                <input type="hidden" name="mode" value="harian">
 
-                @forelse($draftLaporan as $laporan)
+                <div>
+                    <label for="filter_tanggal" class="mb-1.5 block text-xs font-semibold text-slate-500">
+                        Tanggal
+                    </label>
 
-                    @php
-                        $tanggalLaporan = \Carbon\Carbon::parse($laporan->tanggal);
+                    <input id="filter_tanggal"
+                        type="date"
+                        name="filter_tanggal"
+                        value="{{ $tanggalFilter }}"
+                        class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-[#0c2340] focus:bg-white">
+                </div>
 
-                        $jumlahHadir = $laporan->absensis
-                            ->where('status', 'Hadir')
-                            ->count();
+                <button type="submit"
+                    class="rounded-xl bg-[#0c2340] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#17395f]">
+                    Terapkan
+                </button>
+            </form>
+        </div>
 
-                        $jumlahTidakHadir = $laporan->absensis
-                            ->whereIn('status', ['Sakit', 'Izin', 'Alfa', 'Alpa'])
-                            ->count();
+        <div class="divide-y divide-slate-100">
 
-                        $detailId = 'detail-laporan-' . $laporan->id;
-                    @endphp
+            @forelse($antreanValidasi as $absensi)
 
-                    <article class="overflow-hidden rounded-2xl border border-slate-200 bg-white transition duration-200 hover:border-slate-300 hover:shadow-sm">
+            @php
+            $pegawai = $absensi->pegawai;
+            $pagi = $absensi->sesiAbsensi->firstWhere('sesi', 'pagi');
+            $sore = $absensi->sesiAbsensi->firstWhere('sesi', 'sore');
 
-                        {{-- Report Header --}}
-                        <div class="flex flex-col gap-4 p-4 sm:p-5 lg:flex-row lg:items-start lg:justify-between">
+            $jumlahMenunggu = $absensi->sesiAbsensi
+            ->where('status_validasi', 'Menunggu Persetujuan')
+            ->count();
 
-                            <div class="min-w-0 flex-1">
+            $jumlahDisetujui = $absensi->sesiAbsensi
+            ->where('status_validasi', 'Disetujui')
+            ->count();
 
-                                <div class="mb-3 flex flex-wrap items-center gap-2">
+            $jumlahDitolak = $absensi->sesiAbsensi
+            ->where('status_validasi', 'Ditolak')
+            ->count();
 
-                                    <span class="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
-                                        <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
-                                        Menunggu Validasi
-                                    </span>
+            $detailId = 'antrean-absensi-' . $absensi->id;
+            @endphp
 
-                                    <span class="text-xs font-medium text-slate-400">
-                                        {{ $tanggalLaporan->translatedFormat('l, d F Y') }}
-                                    </span>
+            <article class="p-4 transition hover:bg-slate-50/40 sm:p-5">
 
-                                </div>
+                {{-- HEADER KARTU ANTREAN --}}
+                <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 
-                                <h3 class="text-base font-semibold leading-6 tracking-tight text-slate-800 sm:text-lg">
-                                    {{ $laporan->proyek->nama_proyek ?? 'Proyek tidak tersedia' }}
-                                </h3>
-
-                                <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-500">
-
-                                    <span class="inline-flex items-center gap-1.5">
-                                        <svg class="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
-                                                d="M8 7V3m8 4V3M4 11h16M5 5h14a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1z" />
-                                        </svg>
-
-                                        {{ $tanggalLaporan->format('d/m/Y') }}
-                                    </span>
-
-                                    <span class="inline-flex items-center gap-1.5">
-                                        <svg class="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
-                                                d="M17 20h5v-2a4 4 0 00-5-3.87M9 20H2v-2a4 4 0 014-4h3m6-7a4 4 0 11-8 0 4 4 0 018 0zm5 3a3 3 0 10-2-5.2" />
-                                        </svg>
-
-                                        {{ $laporan->absensis->count() }} anggota
-                                    </span>
-
-                                    <span class="inline-flex items-center gap-1.5">
-                                        <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                                        {{ $jumlahHadir }} hadir
-                                    </span>
-
-                                </div>
-                            </div>
-
-                            {{-- Actions --}}
-                            <div class="flex shrink-0 flex-wrap gap-2 lg:justify-end">
-
-                                <button
-                                    type="button"
-                                    onclick="toggleDetail('{{ $detailId }}', this)"
-                                    aria-expanded="false"
-                                    class="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">
-
-                                    <svg class="h-4 w-4 transition-transform" data-chevron fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
-                                            d="M19 9l-7 7-7-7" />
-                                    </svg>
-
-                                    Detail Laporan
-                                </button>
-
-                                @if($isAdmin)
-
-                                    <button
-                                        type="button"
-                                        onclick="konfirmasiAbsensi('setujui', '{{ $laporan->proyek_id }}', '{{ $tanggalLaporan->format('Y-m-d') }}')"
-                                        class="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-3.5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800">
-
-                                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                d="M5 13l4 4L19 7" />
-                                        </svg>
-
-                                        Setujui
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        onclick="konfirmasiAbsensi('tolak', '{{ $laporan->proyek_id }}', '{{ $tanggalLaporan->format('Y-m-d') }}')"
-                                        class="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-rose-600 transition hover:bg-rose-50">
-                                        Tolak
-                                    </button>
-
-                                @endif
-
-                            </div>
+                    <div class="flex min-w-0 items-start gap-3">
+                        <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#0c2340] text-sm font-bold text-white">
+                            {{ strtoupper(substr($pegawai?->nama ?? 'P', 0, 1)) }}
                         </div>
 
-                        {{-- Expandable Details --}}
-                        <div id="{{ $detailId }}" class="hidden border-t border-slate-100 bg-slate-50/50">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h3 class="font-bold text-slate-900">
+                                    {{ $pegawai?->nama ?? 'Pegawai tidak ditemukan' }}
+                                </h3>
 
-                            <div class="space-y-5 p-4 sm:p-5">
-
-                                {{-- Documentation --}}
-                                <div>
-                                    <div class="mb-3 flex items-center gap-2">
-                                        <span class="h-1.5 w-1.5 rounded-full bg-slate-900"></span>
-
-                                        <h4 class="text-sm font-semibold text-slate-800">
-                                            Dokumentasi Lapangan
-                                        </h4>
-                                    </div>
-
-                                    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-
-                                        {{-- Foto Pagi --}}
-                                        <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
-
-                                            <div class="border-b border-slate-100 px-4 py-3">
-                                                <p class="text-sm font-semibold text-slate-700">
-                                                    Dokumentasi Pagi
-                                                </p>
-                                            </div>
-
-                                            @if($laporan->foto_pagi)
-
-                                                <a
-                                                    href="{{ asset('storage/' . $laporan->foto_pagi) }}"
-                                                    target="_blank"
-                                                    rel="noopener noreferrer">
-
-                                                    <img
-                                                        src="{{ asset('storage/' . $laporan->foto_pagi) }}"
-                                                        alt="Dokumentasi pagi"
-                                                        loading="lazy"
-                                                        class="h-52 w-full bg-slate-100 object-cover transition hover:opacity-90">
-                                                </a>
-
-                                            @else
-
-                                                <div class="flex h-40 items-center justify-center bg-slate-50 px-4 text-sm text-slate-400">
-                                                    Foto pagi belum tersedia
-                                                </div>
-
-                                            @endif
-
-                                        </div>
-
-                                        {{-- Foto Sore --}}
-                                        <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
-
-                                            <div class="border-b border-slate-100 px-4 py-3">
-                                                <p class="text-sm font-semibold text-slate-700">
-                                                    Dokumentasi Sore
-                                                </p>
-                                            </div>
-
-                                            @if($laporan->foto_sore)
-
-                                                <a
-                                                    href="{{ asset('storage/' . $laporan->foto_sore) }}"
-                                                    target="_blank"
-                                                    rel="noopener noreferrer">
-
-                                                    <img
-                                                        src="{{ asset('storage/' . $laporan->foto_sore) }}"
-                                                        alt="Dokumentasi sore"
-                                                        loading="lazy"
-                                                        class="h-52 w-full bg-slate-100 object-cover transition hover:opacity-90">
-                                                </a>
-
-                                            @else
-
-                                                <div class="flex h-40 items-center justify-center bg-slate-50 px-4 text-sm text-slate-400">
-                                                    Foto sore belum tersedia
-                                                </div>
-
-                                            @endif
-
-                                        </div>
-
-                                    </div>
-                                </div>
-
-                                {{-- GPS --}}
-                                @if($laporan->latitude && $laporan->longitude)
-
-                                    <div class="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-
-                                        <div>
-                                            <p class="text-sm font-semibold text-slate-700">
-                                                Lokasi Absensi
-                                            </p>
-
-                                            <p class="mt-1 break-all text-xs text-slate-500">
-                                                {{ $laporan->latitude }}, {{ $laporan->longitude }}
-                                            </p>
-                                        </div>
-
-                                        <a
-                                            href="https://www.google.com/maps?q={{ $laporan->latitude }},{{ $laporan->longitude }}"
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">
-
-                                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
-                                                    d="M12 21s7-4.4 7-11a7 7 0 10-14 0c0 6.6 7 11 7 11z" />
-                                                <circle cx="12" cy="10" r="2.3" stroke-width="1.8" />
-                                            </svg>
-
-                                            Buka Google Maps
-                                        </a>
-
-                                    </div>
-
+                                @if($jumlahMenunggu > 0)
+                                <span class="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700">
+                                    {{ $jumlahMenunggu }} Menunggu
+                                </span>
                                 @endif
+                            </div>
 
-                                {{-- Journal --}}
-                                <div class="rounded-xl border border-slate-200 bg-white p-4">
+                            <p class="mt-1 text-sm text-slate-500">
+                                {{ $pegawai?->jabatan?->nama_jabatan ?? 'Jabatan tidak tersedia' }}
+                            </p>
 
-                                    <div class="mb-2 flex items-center gap-2">
-                                        <span class="h-1.5 w-1.5 rounded-full bg-slate-900"></span>
+                            <p class="mt-1 text-xs text-slate-400">
+                                {{ $absensi->tanggal?->translatedFormat('d F Y') ?? '-' }}
+                            </p>
+                        </div>
+                    </div>
 
-                                        <h4 class="text-sm font-semibold text-slate-800">
-                                            Catatan Kegiatan
-                                        </h4>
+                    <div class="flex flex-wrap items-center gap-2 sm:justify-end">
+
+                        @if($jumlahDisetujui > 0)
+                        <span class="rounded-full bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">
+                            {{ $jumlahDisetujui }} Disetujui
+                        </span>
+                        @endif
+
+                        @if($jumlahDitolak > 0)
+                        <span class="rounded-full bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700">
+                            {{ $jumlahDitolak }} Ditolak
+                        </span>
+                        @endif
+
+                        <button type="button"
+                            class="btn-expand-antrean inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-[#0c2340] hover:bg-slate-50 hover:text-[#0c2340]"
+                            data-expand-target="{{ $detailId }}"
+                            aria-expanded="false">
+
+                            <span class="label-expand">Periksa Absensi</span>
+
+                            <svg class="icon-expand h-4 w-4 transition-transform"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor">
+                                <path d="m6 9 6 6 6-6"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round" />
+                            </svg>
+                        </button>
+
+                    </div>
+                </div>
+
+                {{-- DETAIL ANTREAN --}}
+                <div id="{{ $detailId }}" class="mt-5 hidden">
+
+                    <div class="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                        <div>
+                            <h4 class="text-sm font-bold text-slate-900">
+                                Rincian Sesi Absensi
+                            </h4>
+
+                            <p class="mt-1 text-xs text-slate-500">
+                                Periksa informasi setiap sesi sebelum memberikan keputusan.
+                            </p>
+                        </div>
+
+                        <span class="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">
+                            Absensi Pagi & Sore
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+
+                        @foreach(['pagi' => $pagi, 'sore' => $sore] as $jenisSesi => $detailSesi)
+
+                        @php
+                        $detailLembur = $jenisSesi === 'sore'
+                        ? $hitungLembur($detailSesi)
+                        : 0;
+
+                        $detailTerlambat = $jenisSesi === 'pagi'
+                        ? (int) ($detailSesi?->terlambat_menit ?? 0)
+                        : 0;
+
+                        $gpsBermasalah = $detailSesi
+                        && in_array($detailSesi->status_gps, [
+                        'tidak_tersedia',
+                        'gagal',
+                        'tidak_valid'
+                        ]);
+
+                        $statusSesi = $detailSesi?->status_validasi ?? 'Belum Absen';
+
+                        $koordinatValid = $detailSesi
+                        && $detailSesi->latitude !== null
+                        && $detailSesi->longitude !== null
+                        && is_numeric($detailSesi->latitude)
+                        && is_numeric($detailSesi->longitude)
+                        && $detailSesi->latitude >= -90
+                        && $detailSesi->latitude <= 90
+                            && $detailSesi->longitude >= -180
+                            && $detailSesi->longitude <= 180;
+
+                                $koordinatMaps=$koordinatValid
+                                ? $detailSesi->latitude . ',' . $detailSesi->longitude
+                                : null;
+                                @endphp
+
+                                <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+
+                                    {{-- HEADER SESI --}}
+                                    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3">
+
+                                        <div class="flex items-center gap-3">
+                                            <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0c2340] text-xs font-bold text-white">
+                                                {{ $jenisSesi === 'pagi' ? 'P' : 'S' }}
+                                            </span>
+
+                                            <div>
+                                                <p class="text-sm font-bold text-slate-800">
+                                                    {{ $namaSesi[$jenisSesi] }}
+                                                </p>
+
+                                                <p class="text-xs text-slate-400">
+                                                    {{ $jenisSesi === 'pagi' ? 'Sesi pagi' : 'Sesi sore' }}
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <span class="rounded-full px-3 py-1.5 text-[11px] font-semibold {{ $detailSesi ? $badgeValidasi($statusSesi) : 'bg-slate-100 text-slate-500' }}">
+                                            {{ $statusSesi }}
+                                        </span>
+
                                     </div>
 
-                                    <p class="whitespace-pre-line text-sm leading-6 text-slate-600">
-                                        {{ $laporan->kegiatan ?: 'Tidak ada catatan kegiatan.' }}
-                                    </p>
+                                    @if($detailSesi)
 
-                                </div>
+                                    <div class="space-y-4 p-4">
 
-                                {{-- Attendance List --}}
-                                <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                                        {{-- WAKTU DAN DURASI --}}
+                                        <div class="grid grid-cols-2 gap-3">
+                                            <div class="rounded-xl bg-slate-50 p-3">
+                                                <p class="text-xs text-slate-500">
+                                                    Waktu Absensi
+                                                </p>
 
-                                    <div class="flex flex-col gap-2 border-b border-slate-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                                                <p class="mt-1 text-sm font-bold text-slate-800">
+                                                    {{ $detailSesi->waktu_absen?->format('H:i:s') ?? '-' }}
+                                                </p>
+                                            </div>
 
-                                        <h4 class="text-sm font-semibold text-slate-800">
-                                            Rincian Kehadiran
-                                        </h4>
+                                            <div class="rounded-xl bg-slate-50 p-3">
+                                                <p class="text-xs text-slate-500">
+                                                    {{ $jenisSesi === 'pagi' ? 'Keterlambatan' : 'Durasi Lembur' }}
+                                                </p>
 
-                                        <div class="flex flex-wrap gap-2 text-xs font-semibold">
+                                                <p class="mt-1 text-sm font-bold {{ ($detailTerlambat > 0 || $detailLembur > 0) ? 'text-rose-600' : 'text-slate-800' }}">
+                                                    {{ $formatDurasi($jenisSesi === 'pagi' ? $detailTerlambat : $detailLembur) }}
+                                                </p>
+                                            </div>
+                                        </div>
 
-                                            <span class="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-700">
-                                                {{ $jumlahHadir }} Hadir
+                                        {{-- PROYEK --}}
+                                        <div>
+                                            <p class="text-xs font-semibold text-slate-500">
+                                                Proyek
+                                            </p>
+
+                                            <p class="mt-1 text-sm text-slate-800">
+                                                {{ $detailSesi->proyek?->nama_proyek ?? '-' }}
+                                            </p>
+                                        </div>
+
+                                        {{-- KETERANGAN TUGAS --}}
+                                        <div>
+                                            <p class="text-xs font-semibold text-slate-500">
+                                                Keterangan Tugas
+                                            </p>
+
+                                            <p class="mt-1 whitespace-pre-line text-sm leading-6 text-slate-700">
+                                                {{ $detailSesi->keterangan_tugas ?: '-' }}
+                                            </p>
+                                        </div>
+
+                                        {{-- KETERANGAN LEMBUR --}}
+                                        @if($detailSesi->keterangan_lembur)
+                                        <div class="rounded-xl border border-amber-200 bg-amber-50 p-3">
+                                            <p class="text-xs font-semibold text-amber-800">
+                                                Keterangan Lembur
+                                            </p>
+
+                                            <p class="mt-1 whitespace-pre-line text-sm leading-6 text-amber-900">
+                                                {{ $detailSesi->keterangan_lembur }}
+                                            </p>
+                                        </div>
+                                        @endif
+
+                                        {{-- KETERANGAN GPS --}}
+                                        @if($gpsBermasalah || $detailSesi->alasan_gps_gagal)
+                                        <div class="rounded-xl border border-rose-200 bg-rose-50 p-3">
+                                            <p class="text-xs font-semibold text-rose-700">
+                                                Keterangan GPS
+                                            </p>
+
+                                            <p class="mt-1 whitespace-pre-line text-sm leading-6 text-rose-800">
+                                                {{ $detailSesi->alasan_gps_gagal ?: 'Lokasi GPS tidak berhasil diperoleh.' }}
+                                            </p>
+                                        </div>
+                                        @endif
+
+                                        {{-- INFORMASI GPS --}}
+                                        <div class="flex flex-wrap items-center gap-2 text-xs">
+
+                                            <span class="rounded-lg bg-slate-100 px-2.5 py-1.5 text-slate-600">
+                                                Akurasi GPS:
+                                                {{ $detailSesi->akurasi_gps ? $detailSesi->akurasi_gps . ' meter' : 'Tidak tersedia' }}
                                             </span>
 
-                                            <span class="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-rose-700">
-                                                {{ $jumlahTidakHadir }} Tidak Hadir
+                                            @if($detailSesi->status_gps)
+                                            <span class="rounded-lg px-2.5 py-1.5 {{ $gpsBermasalah ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700' }}">
+                                                GPS:
+                                                {{ ucfirst(str_replace('_', ' ', $detailSesi->status_gps)) }}
                                             </span>
+                                            @endif
 
                                         </div>
-                                    </div>
 
-                                    @if($laporan->absensis->count())
+                                        {{-- PREVIEW LOKASI GPS --}}
+                                        @if($koordinatValid)
 
-                                        <div class="divide-y divide-slate-100">
+                                        <div class="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
 
-                                            @foreach($laporan->absensis as $absen)
+                                            {{-- HEADER LOKASI --}}
+                                            <div class="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-3 py-3">
 
-                                                @php
-                                                    $statusAbsen = $absen->status ?? '-';
+                                                <div class="flex min-w-0 items-center gap-2.5">
 
-                                                    $statusClass = match ($statusAbsen) {
-                                                        'Hadir' => 'border-emerald-200 bg-emerald-50 text-emerald-700',
-                                                        'Sakit', 'Izin', 'Alfa', 'Alpa' => 'border-amber-200 bg-amber-50 text-amber-700',
-                                                        default => 'border-slate-200 bg-slate-50 text-slate-600',
-                                                    };
-                                                @endphp
-
-                                                <div class="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-
-                                                    <div class="min-w-0">
-
-                                                        <p class="text-sm font-semibold text-slate-700">
-                                                            {{ $absen->pegawai->nama ?? 'Pegawai tidak tersedia' }}
-                                                        </p>
-
-                                                        <p class="mt-1 text-xs leading-5 text-slate-500">
-                                                            Durasi: {{ $absen->durasi ?? '-' }}
-
-                                                            @if(!empty($absen->keterangan))
-                                                                <span class="mx-1 text-slate-300">·</span>
-                                                                {{ $absen->keterangan }}
-                                                            @endif
-                                                        </p>
-
-                                                    </div>
-
-                                                    <span class="inline-flex w-fit items-center rounded-full border px-3 py-1 text-xs font-semibold {{ $statusClass }}">
-                                                        {{ $statusAbsen }}
+                                                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#0c2340]">
+                                                        <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                                                            <path stroke-linecap="round" stroke-linejoin="round"
+                                                                d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1116 0z" />
+                                                            <circle cx="12" cy="10" r="2.5" />
+                                                        </svg>
                                                     </span>
 
+                                                    <div class="min-w-0">
+                                                        <p class="text-sm font-bold text-slate-800">
+                                                            Lokasi Absensi
+                                                        </p>
+
+                                                        <p class="truncate text-[11px] text-slate-400">
+                                                            {{ $koordinatMaps }}
+                                                        </p>
+                                                    </div>
+
                                                 </div>
 
-                                            @endforeach
+                                                <span class="shrink-0 rounded-lg bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700">
+                                                    GPS Tersimpan
+                                                </span>
+
+                                            </div>
+
+                                            {{-- GOOGLE MAPS MINI --}}
+                                            <div class="relative h-40 w-full bg-slate-100 sm:h-48">
+
+                                                <iframe
+                                                    src="https://maps.google.com/maps?q={{ urlencode($koordinatMaps) }}&z=16&output=embed"
+                                                    width="100%"
+                                                    height="100%"
+                                                    style="border:0;"
+                                                    loading="lazy"
+                                                    referrerpolicy="no-referrer-when-downgrade"
+                                                    allowfullscreen
+                                                    title="Lokasi {{ $namaSesi[$jenisSesi] }}">
+                                                </iframe>
+
+                                            </div>
+
+                                            {{-- FOOTER LOKASI --}}
+                                            <div class="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-3">
+
+                                                <div class="text-xs text-slate-500">
+                                                    Akurasi GPS:
+                                                    <span class="font-semibold text-slate-700">
+                                                        {{ $detailSesi->akurasi_gps ? $detailSesi->akurasi_gps . ' meter' : 'Tidak tersedia' }}
+                                                    </span>
+                                                </div>
+
+                                                <a href="https://www.google.com/maps?q={{ urlencode($koordinatMaps) }}"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    class="inline-flex items-center gap-2 rounded-xl bg-[#0c2340] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#17395f]">
+
+                                                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                                                        <path stroke-linecap="round" stroke-linejoin="round"
+                                                            d="M14 3h7v7m-10 4L21 3M19 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h6" />
+                                                    </svg>
+
+                                                    Buka Google Maps
+                                                </a>
+
+                                            </div>
 
                                         </div>
+
+                                        @else
+
+                                        <div class="flex items-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4">
+
+                                            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-slate-500">
+                                                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                                                    <path stroke-linecap="round" stroke-linejoin="round"
+                                                        d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1116 0z" />
+                                                    <path stroke-linecap="round" d="m9 9 6 6m0-6-6 6" />
+                                                </svg>
+                                            </span>
+
+                                            <div>
+                                                <p class="text-sm font-semibold text-slate-600">
+                                                    Lokasi tidak tersedia
+                                                </p>
+
+                                                <p class="mt-1 text-xs text-slate-400">
+                                                    Koordinat GPS tidak tersimpan atau tidak valid pada sesi ini.
+                                                </p>
+                                            </div>
+
+                                        </div>
+
+                                        @endif
+
+                                        {{-- FOTO --}}
+                                        @if($detailSesi->foto)
+                                        @php
+                                        $fotoTampilan = $detailSesi->foto_watermark ?: $detailSesi->foto;
+                                        @endphp
+
+                                        <a href="{{ asset('storage/' . $fotoTampilan) }}"
+                                            target="_blank"
+                                            rel="noopener"
+                                            class="block">
+
+                                            <img src="{{ asset('storage/' . $fotoTampilan) }}"
+                                                alt="Foto absensi {{ $jenisSesi }}"
+                                                class="h-48 w-full rounded-xl border border-slate-200 bg-slate-100 object-cover sm:h-56">
+
+                                            <p class="mt-2 text-center text-xs text-slate-400">
+                                                Klik foto untuk memperbesar
+                                            </p>
+                                        </a>
+                                        @else
+                                        <div class="flex h-32 items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-xs text-slate-400">
+                                            Foto tidak tersedia
+                                        </div>
+                                        @endif
+
+                                        {{-- CATATAN VALIDASI --}}
+                                        @if($detailSesi->catatan_validasi)
+                                        <div class="rounded-xl bg-slate-50 p-3">
+                                            <p class="text-xs font-semibold text-slate-500">
+                                                Catatan Validasi
+                                            </p>
+
+                                            <p class="mt-1 whitespace-pre-line text-sm leading-6 text-slate-700">
+                                                {{ $detailSesi->catatan_validasi }}
+                                            </p>
+                                        </div>
+                                        @endif
+
+                                        {{-- RIWAYAT VALIDASI --}}
+                                        @if($detailSesi->riwayatValidasi && $detailSesi->riwayatValidasi->isNotEmpty())
+                                        <div class="rounded-xl border border-slate-100 p-3">
+                                            <p class="text-xs font-semibold text-slate-600">
+                                                Riwayat Validasi
+                                            </p>
+
+                                            <div class="mt-3 space-y-3">
+                                                @foreach($detailSesi->riwayatValidasi as $riwayat)
+                                                <div class="border-l-2 border-slate-200 pl-3">
+                                                    <p class="text-xs font-semibold text-slate-700">
+                                                        {{ $riwayat->status_validasi ?? $riwayat->status ?? 'Riwayat validasi' }}
+                                                    </p>
+
+                                                    <p class="mt-1 text-xs text-slate-500">
+                                                        {{ $riwayat->validator?->name ?? 'Validator tidak tersedia' }}
+
+                                                        @if($riwayat->created_at)
+                                                        · {{ $riwayat->created_at->translatedFormat('d F Y H:i') }}
+                                                        @endif
+                                                    </p>
+
+                                                    @if($riwayat->catatan)
+                                                    <p class="mt-1 whitespace-pre-line text-xs leading-5 text-slate-600">
+                                                        {{ $riwayat->catatan }}
+                                                    </p>
+                                                    @endif
+                                                </div>
+                                                @endforeach
+                                            </div>
+                                        </div>
+                                        @endif
+
+                                        {{-- TINDAKAN VALIDASI PER SESI --}}
+                                        @if($isAdmin && $detailSesi->status_validasi === 'Menunggu Persetujuan')
+
+                                        <div class="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
+
+                                            <form method="POST"
+                                                action="{{ route('admin.absensi.tolak', ['sesi' => $detailSesi->id]) }}"
+                                                class="form-tolak-sesi">
+
+                                                @csrf
+
+                                                <input type="hidden" name="catatan" value="">
+
+                                                <button type="button"
+                                                    class="btn-tolak-sesi rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-sm font-semibold text-rose-600 transition hover:bg-rose-50">
+                                                    Tolak Sesi
+                                                </button>
+                                            </form>
+
+                                            <form method="POST"
+                                                action="{{ route('admin.absensi.setujui', ['sesi' => $detailSesi->id]) }}"
+                                                class="form-setujui-sesi">
+
+                                                @csrf
+
+                                                <button type="button"
+                                                    class="btn-setujui-sesi rounded-xl bg-[#0c2340] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#17395f]">
+                                                    Setujui Sesi
+                                                </button>
+                                            </form>
+
+                                        </div>
+
+                                        @elseif($detailSesi->status_validasi === 'Disetujui')
+
+                                        <div class="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3">
+                                            <p class="text-xs font-semibold text-emerald-700">
+                                                Sesi ini sudah disetujui.
+                                            </p>
+
+                                            @if($detailSesi->validator)
+                                            <p class="mt-1 text-xs text-emerald-600">
+                                                Validator:
+                                                {{ $detailSesi->validator->name }}
+                                            </p>
+                                            @endif
+                                        </div>
+
+                                        @elseif($detailSesi->status_validasi === 'Ditolak')
+
+                                        <div class="rounded-xl border border-rose-100 bg-rose-50/70 p-3">
+                                            <p class="text-xs font-semibold text-rose-700">
+                                                Sesi ini telah ditolak.
+                                            </p>
+
+                                            <p class="mt-1 text-xs text-rose-600">
+                                                Alasan penolakan dapat dilihat pada catatan validasi atau riwayat validasi.
+                                            </p>
+                                        </div>
+
+                                        @endif
+
+                                    </div>
 
                                     @else
 
-                                        <div class="px-4 py-8 text-center text-sm text-slate-400">
-                                            Belum ada rincian kehadiran.
+                                    {{-- BELUM ABSEN --}}
+                                    <div class="flex flex-col items-center justify-center px-4 py-12 text-center">
+
+                                        <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+                                            <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                                <circle cx="12" cy="12" r="9" stroke-width="1.7" />
+                                                <path d="M12 7v5l3 2" stroke-width="1.7" stroke-linecap="round" />
+                                            </svg>
                                         </div>
+
+                                        <p class="mt-3 text-sm font-semibold text-slate-600">
+                                            Belum Absen
+                                        </p>
+
+                                        <p class="mt-1 text-xs text-slate-400">
+                                            Karyawan belum melakukan {{ strtolower($namaSesi[$jenisSesi]) }}.
+                                        </p>
+
+                                    </div>
 
                                     @endif
 
                                 </div>
 
-                            </div>
-                        </div>
-
-                    </article>
-
-                @empty
-
-                    {{-- Empty State --}}
-                    <div class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-6 py-12 text-center sm:py-16">
-
-                        <div class="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-white shadow-sm">
-                            <svg class="h-7 w-7 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                                    d="M9 12l2 2 4-4m5-3v10a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2h12a2 2 0 012 2z" />
-                            </svg>
-                        </div>
-
-                        <h3 class="mt-5 text-base font-semibold text-slate-800">
-                            Tidak Ada Laporan Menunggu
-                        </h3>
-
-                        <p class="mt-2 max-w-sm text-sm leading-6 text-slate-500">
-                            Semua laporan yang masuk telah diproses atau belum ada laporan baru dari lapangan.
-                        </p>
-
-                    </div>
-
-                @endforelse
-
-            </div>
-        </section>
-
-
-        {{-- =====================================================
-            APPROVED REPORTS
-        ====================================================== --}}
-        <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-
-            {{-- Section Header --}}
-            <div class="flex flex-col gap-4 border-b border-slate-100 px-5 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
-
-                <div>
-                    <div class="flex items-center gap-2.5">
-                        <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
-
-                        <h2 class="text-base font-semibold tracking-tight text-slate-800 sm:text-lg">
-                            Laporan Disetujui
-                        </h2>
-                    </div>
-
-                    <p class="mt-1.5 text-sm leading-6 text-slate-500">
-                        Riwayat laporan yang telah divalidasi untuk pemantauan kehadiran.
-                    </p>
-                </div>
-
-                {{-- Date Filter --}}
-                <form
-                    id="filterAbsensiForm"
-                    action="{{ route('admin.absensi.index') }}"
-                    method="GET"
-                    class="flex flex-col gap-2 sm:flex-row sm:items-end">
-
-                    <input type="hidden" name="mode" value="harian">
-
-                    <div>
-                        <label
-                            for="filter_tanggal"
-                            class="mb-1.5 block text-xs font-semibold text-slate-500">
-                            Filter Tanggal
-                        </label>
-
-                        <input
-                            type="date"
-                            id="filter_tanggal"
-                            name="filter_tanggal"
-                            value="{{ $tanggalFilter }}"
-                            onchange="document.getElementById('filterAbsensiForm').requestSubmit()"
-                            class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-700 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100 sm:w-auto">
-                    </div>
-
-                    @if(request()->filled('filter_tanggal'))
-                        <a
-                            href="{{ route('admin.absensi.index', ['mode' => 'harian']) }}"
-                            class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">
-                            Reset
-                        </a>
-                    @endif
-
-                </form>
-
-            </div>
-
-            {{-- Table --}}
-            <div class="p-4 sm:p-6">
-
-                @if($laporanValid->count())
-
-                    <div class="overflow-x-auto rounded-xl border border-slate-200">
-
-                        <table class="min-w-[700px] w-full divide-y divide-slate-100 text-left">
-
-                            <thead class="bg-slate-50/80">
-                                <tr>
-                                    <th class="px-4 py-3.5 text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-                                        Proyek
-                                    </th>
-
-                                    <th class="px-4 py-3.5 text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-                                        Pengawas
-                                    </th>
-
-                                    <th class="px-4 py-3.5 text-center text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-                                        Hadir
-                                    </th>
-
-                                    <th class="px-4 py-3.5 text-center text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-                                        Tidak Hadir
-                                    </th>
-
-                                    <th class="px-4 py-3.5 text-right text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">
-                                        Aksi
-                                    </th>
-                                </tr>
-                            </thead>
-
-                            <tbody class="divide-y divide-slate-100 bg-white">
-
-                                @foreach($laporanValid as $laporan)
-
-                                    @php
-                                        $jumlahHadirValid = $laporan->absensis
-                                            ->where('status', 'Hadir')
-                                            ->count();
-
-                                        $jumlahTidakHadirValid = $laporan->absensis
-                                            ->whereIn('status', ['Sakit', 'Izin', 'Alfa', 'Alpa'])
-                                            ->count();
-                                    @endphp
-
-                                    <tr class="transition hover:bg-slate-50/70">
-
-                                        <td class="px-4 py-4">
-                                            <p class="text-sm font-semibold text-slate-800">
-                                                {{ $laporan->proyek->nama_proyek ?? 'Proyek tidak tersedia' }}
-                                            </p>
-
-                                            <p class="mt-1 text-xs text-slate-400">
-                                                {{ \Carbon\Carbon::parse($laporan->tanggal)->translatedFormat('d F Y') }}
-                                            </p>
-                                        </td>
-
-                                        <td class="px-4 py-4">
-                                            <p class="text-sm font-medium text-slate-700">
-                                                {{ $laporan->pegawai?->user?->name
-                                                    ?? $laporan->pegawai?->nama
-                                                    ?? 'Pengawas tidak ditemukan' }}
-                                            </p>
-                                        </td>
-
-                                        <td class="px-4 py-4 text-center">
-                                            <span class="inline-flex min-w-9 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">
-                                                {{ $jumlahHadirValid }}
-                                            </span>
-                                        </td>
-
-                                        <td class="px-4 py-4 text-center">
-                                            <span class="inline-flex min-w-9 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-700">
-                                                {{ $jumlahTidakHadirValid }}
-                                            </span>
-                                        </td>
-
-                                        <td class="px-4 py-4 text-right">
-                                            <a
-                                                href="{{ route('admin.absensi.detail', [
-                                                    'proyek' => $laporan->proyek_id,
-                                                    'filter_bulan' => \Carbon\Carbon::parse($laporan->tanggal)->format('Y-m')
-                                                ]) }}"
-                                                class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900">
-
-                                                Detail
-
-                                                <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                        d="M9 5l7 7-7 7" />
-                                                </svg>
-                                            </a>
-                                        </td>
-
-                                    </tr>
-
                                 @endforeach
 
-                            </tbody>
-                        </table>
-
                     </div>
 
-                @else
+                </div>
 
-                    <div class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-6 py-12 text-center">
+            </article>
 
-                        <div class="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200 bg-white">
-                            <svg class="h-6 w-6 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                                    d="M9 12l2 2 4-4m5-3v10a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2h12a2 2 0 012 2z" />
-                            </svg>
-                        </div>
+            @empty
 
-                        <h3 class="mt-4 text-sm font-semibold text-slate-800">
-                            Belum Ada Laporan Disetujui
-                        </h3>
+            <div class="px-5 py-14 text-center">
 
-                        <p class="mt-1.5 text-sm leading-6 text-slate-500">
-                            Laporan yang telah disetujui pada tanggal tersebut akan ditampilkan di bagian ini.
-                        </p>
+                <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
+                    <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <path d="m5 12 4 4L19 6"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round" />
+                    </svg>
+                </div>
 
-                    </div>
+                <h3 class="mt-4 text-sm font-bold text-slate-800">
+                    Tidak ada sesi menunggu validasi
+                </h3>
 
-                @endif
+                <p class="mt-1 text-sm text-slate-500">
+                    Belum ada pengajuan absensi yang perlu diperiksa pada tanggal ini.
+                </p>
 
             </div>
-        </section>
+
+            @endforelse
+
+        </div>
+    </section>
 
 
-    {{-- =========================================================
-        MODE BULANAN
-    ========================================================== --}}
-    @else
+    {{-- ===================================================== --}}
+    {{-- REKAP KEHADIRAN HARIAN --}}
+    {{-- ===================================================== --}}
 
-        <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
 
-            {{-- Section Header --}}
-            <div class="flex flex-col gap-4 border-b border-slate-100 px-5 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+    <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
 
-                <div>
-                    <div class="flex items-center gap-2.5">
-                        <span class="h-2 w-2 rounded-full bg-slate-900"></span>
-
-                        <h2 class="text-base font-semibold tracking-tight text-slate-800 sm:text-lg">
-                            Riwayat Absensi Bulanan
-                        </h2>
-                    </div>
-
-                    <p class="mt-1.5 text-sm leading-6 text-slate-500">
-                        Pilih proyek untuk melihat rekap dan rincian kehadiran pegawai.
+        {{-- HEADER TABEL --}}
+        <div class="flex flex-col gap-3 border-b border-slate-100 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
+                    <p class="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                        Monitoring Kehadiran
                     </p>
                 </div>
 
-                {{-- Month Filter --}}
-                <form
-                    action="{{ route('admin.absensi.index') }}"
+                <h2 class="mt-1.5 text-base font-semibold tracking-tight text-slate-900 sm:text-lg">
+                    Rekap Kehadiran Harian
+                </h2>
+
+                <p class="mt-1 text-sm leading-6 text-slate-500">
+                    Pantau absensi pagi, sore, keterlambatan, dan lembur setiap karyawan.
+                </p>
+            </div>
+
+            <div class="flex items-center gap-2 self-start rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 sm:self-center">
+                <svg class="h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="5" width="18" height="16" rx="2" />
+                    <path d="M16 3v4M8 3v4M3 10h18" />
+                </svg>
+
+                <span class="text-xs font-medium text-slate-600">
+                    {{ \Illuminate\Support\Carbon::parse($tanggalFilter)->translatedFormat('d F Y') }}
+                </span>
+            </div>
+        </div>
+
+        {{-- TABEL KEHADIRAN --}}
+        <div class="p-4 sm:p-5">
+            <div class="overflow-hidden rounded-xl border border-slate-200">
+                <div class="overflow-x-auto">
+                    <table class="min-w-[1050px] w-full divide-y divide-slate-200 text-left">
+
+                        <thead class="bg-slate-50">
+                            <tr>
+                                <th class="px-5 py-4 text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">
+                                    Karyawan
+                                </th>
+                                <th class="px-5 py-4 text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">
+                                    Jabatan
+                                </th>
+                                <th class="px-5 py-4 text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">
+                                    Absensi Pagi
+                                </th>
+                                <th class="px-5 py-4 text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">
+                                    Absensi Sore
+                                </th>
+                                <th class="px-5 py-4 text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">
+                                    Terlambat
+                                </th>
+                                <th class="px-5 py-4 text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">
+                                    Lembur
+                                </th>
+                                <th class="px-5 py-4 text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">
+                                    Status Harian
+                                </th>
+                                <th class="px-5 py-4 text-center text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">
+                                    Detail
+                                </th>
+                            </tr>
+                        </thead>
+
+                        <tbody class="divide-y divide-slate-100 bg-white">
+
+                            @forelse($absensiHarian as $absensi)
+
+                            @php
+                            $pagi = $absensi->sesiAbsensi->firstWhere('sesi', 'pagi');
+                            $sore = $absensi->sesiAbsensi->firstWhere('sesi', 'sore');
+
+                            $terlambat = (int) ($pagi?->terlambat_menit ?? 0);
+                            $lembur = $hitungLembur($sore);
+
+                            $detailId = 'detail-harian-' . $absensi->id;
+                            @endphp
+
+                            <tr class="transition-colors hover:bg-slate-50/80">
+
+                                {{-- KARYAWAN --}}
+                                <td class="px-5 py-4">
+                                    <div class="flex items-center gap-3">
+                                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-sm font-bold text-slate-700">
+                                            {{ strtoupper(substr($absensi->pegawai?->nama ?? '-', 0, 1)) }}
+                                        </div>
+
+                                        <div class="min-w-0">
+                                            <p class="truncate text-sm font-semibold text-slate-800">
+                                                {{ $absensi->pegawai?->nama ?? '-' }}
+                                            </p>
+
+                                            <p class="mt-1 truncate text-xs text-slate-400">
+                                                {{ $absensi->pegawai?->user?->name ?? '' }}
+                                            </p>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                {{-- JABATAN --}}
+                                <td class="px-5 py-4">
+                                    <span class="text-sm text-slate-600">
+                                        {{ $absensi->pegawai?->jabatan?->nama_jabatan ?? '-' }}
+                                    </span>
+                                </td>
+
+                                {{-- ABSENSI PAGI & SORE --}}
+                                @foreach([$pagi, $sore] as $sesi)
+                                <td class="px-5 py-4">
+                                    @if($sesi)
+                                    <p class="text-sm font-semibold tabular-nums text-slate-800">
+                                        {{ $sesi->waktu_absen?->format('H:i') ?? '-' }}
+                                    </p>
+
+                                    <p class="mt-1 text-xs font-medium {{ $sesi->status_validasi === 'Disetujui' ? 'text-emerald-600' : ($sesi->status_validasi === 'Ditolak' ? 'text-rose-600' : 'text-amber-600') }}">
+                                        {{ $sesi->status_validasi ?? 'Belum divalidasi' }}
+                                    </p>
+                                    @else
+                                    <span class="text-sm text-slate-400">
+                                        Belum absen
+                                    </span>
+                                    @endif
+                                </td>
+                                @endforeach
+
+                                {{-- TERLAMBAT --}}
+                                <td class="px-5 py-4">
+                                    @if($terlambat > 0)
+                                    <span class="inline-flex whitespace-nowrap rounded-lg border border-rose-100 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold tabular-nums text-rose-700">
+                                        {{ $formatDurasi($terlambat) }}
+                                    </span>
+                                    @else
+                                    <span class="text-sm text-slate-400">-</span>
+                                    @endif
+                                </td>
+
+                                {{-- LEMBUR --}}
+                                <td class="px-5 py-4">
+                                    @if($lembur > 0)
+                                    <span class="inline-flex whitespace-nowrap rounded-lg border border-blue-100 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold tabular-nums text-blue-700">
+                                        {{ $formatDurasi($lembur) }}
+                                    </span>
+                                    @else
+                                    <span class="text-sm text-slate-400">-</span>
+                                    @endif
+                                </td>
+
+                                {{-- STATUS HARIAN --}}
+                                <td class="px-5 py-4">
+                                    <span class="inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ring-inset {{ $badgeStatusHarian($absensi->status_harian) }}">
+                                        {{ $absensi->status_harian ?: 'Belum Lengkap' }}
+                                    </span>
+                                </td>
+
+                                {{-- TOMBOL DETAIL --}}
+                                <td class="px-5 py-4 text-center">
+                                    <button type="button"
+                                        class="btn-expand-detail inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900"
+                                        data-expand-target="{{ $detailId }}"
+                                        aria-expanded="false">
+
+                                        <span class="label-expand">Lihat</span>
+
+                                        <svg class="icon-expand h-4 w-4 transition-transform"
+                                            viewBox="0 0 24 24"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            stroke-width="1.8"
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round">
+                                            <path d="m6 9 6 6 6-6" />
+                                        </svg>
+                                    </button>
+                                </td>
+
+                            </tr>
+
+                            {{-- DETAIL REKAP HARIAN --}}
+                            <tr id="{{ $detailId }}" class="hidden bg-slate-50/70">
+                                <td colspan="8" class="px-4 py-5 sm:px-6">
+
+                                    <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+
+                                        {{-- HEADER DETAIL --}}
+                                        <div class="mb-5 flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+                                            <div>
+                                                <div class="flex items-center gap-2">
+                                                    <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
+                                                    <p class="text-xs font-semibold uppercase tracking-[0.1em] text-slate-500">
+                                                        Detail Kehadiran
+                                                    </p>
+                                                </div>
+
+                                                <h3 class="mt-1.5 text-sm font-semibold text-slate-900">
+                                                    {{ $absensi->pegawai?->nama ?? '-' }}
+                                                </h3>
+
+                                                <p class="mt-1 text-xs text-slate-500">
+                                                    {{ $absensi->tanggal?->translatedFormat('d F Y') ?? '-' }}
+                                                </p>
+                                            </div>
+
+                                            <span class="inline-flex w-fit items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600">
+                                                <svg class="h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none"
+                                                    stroke="currentColor" stroke-width="1.8"
+                                                    stroke-linecap="round" stroke-linejoin="round">
+                                                    <circle cx="12" cy="12" r="9" />
+                                                    <path d="M12 7v5l3 2" />
+                                                </svg>
+                                                2 Sesi Absensi
+                                            </span>
+                                        </div>
+
+                                        {{-- DETAIL SESI --}}
+                                        <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+
+                                            @foreach(['pagi' => $pagi, 'sore' => $sore] as $jenisSesi => $detailSesi)
+
+                                            @php
+                                            $detailLembur = $jenisSesi === 'sore'
+                                            ? $hitungLembur($detailSesi)
+                                            : 0;
+
+                                            $detailTerlambat = $jenisSesi === 'pagi'
+                                            ? (int) ($detailSesi?->terlambat_menit ?? 0)
+                                            : 0;
+
+                                            $gpsBermasalah = $detailSesi
+                                            && in_array($detailSesi->status_gps, [
+                                            'tidak_tersedia',
+                                            'gagal',
+                                            'tidak_valid'
+                                            ]);
+                                            @endphp
+
+                                            <div class="overflow-hidden rounded-xl border border-slate-200">
+
+                                                {{-- JUDUL SESI --}}
+                                                <div class="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3">
+
+                                                    <div class="flex items-center gap-3">
+                                                        <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-xs font-bold text-white">
+                                                            {{ $jenisSesi === 'pagi' ? 'P' : 'S' }}
+                                                        </span>
+
+                                                        <div>
+                                                            <p class="text-sm font-semibold text-slate-800">
+                                                                {{ $namaSesi[$jenisSesi] }}
+                                                            </p>
+
+                                                            <p class="text-xs text-slate-400">
+                                                                {{ $jenisSesi === 'pagi' ? 'Sesi pagi' : 'Sesi sore' }}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    @if($detailSesi)
+                                                    <span class="rounded-full px-2.5 py-1 text-[11px] font-semibold {{ $badgeValidasi($detailSesi->status_validasi) }}">
+                                                        {{ $detailSesi->status_validasi ?? 'Menunggu Persetujuan' }}
+                                                    </span>
+                                                    @else
+                                                    <span class="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-500">
+                                                        Belum Absen
+                                                    </span>
+                                                    @endif
+
+                                                </div>
+
+                                                @if($detailSesi)
+
+                                                <div class="space-y-4 p-4">
+
+                                                    {{-- WAKTU & DURASI --}}
+                                                    <div class="grid grid-cols-2 gap-3">
+                                                        <div class="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                                                            <p class="text-xs font-medium text-slate-500">
+                                                                Waktu Absensi
+                                                            </p>
+
+                                                            <p class="mt-1.5 text-base font-bold tabular-nums text-slate-800">
+                                                                {{ $detailSesi->waktu_absen?->format('H:i:s') ?? '-' }}
+                                                            </p>
+                                                        </div>
+
+                                                        <div class="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                                                            <p class="text-xs font-medium text-slate-500">
+                                                                {{ $jenisSesi === 'pagi' ? 'Keterlambatan' : 'Durasi Lembur' }}
+                                                            </p>
+
+                                                            <p class="mt-1.5 text-base font-bold tabular-nums {{ ($detailTerlambat > 0 || $detailLembur > 0) ? ($jenisSesi === 'pagi' ? 'text-rose-600' : 'text-blue-700') : 'text-slate-800' }}">
+                                                                {{ $formatDurasi($jenisSesi === 'pagi' ? $detailTerlambat : $detailLembur) }}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    {{-- PROYEK --}}
+                                                    <div>
+                                                        <p class="text-xs font-semibold text-slate-500">
+                                                            Proyek
+                                                        </p>
+
+                                                        <p class="mt-1 text-sm text-slate-800">
+                                                            {{ $detailSesi->proyek?->nama_proyek ?? '-' }}
+                                                        </p>
+                                                    </div>
+
+                                                    {{-- KETERANGAN TUGAS --}}
+                                                    <div>
+                                                        <p class="text-xs font-semibold text-slate-500">
+                                                            Keterangan Tugas
+                                                        </p>
+
+                                                        <p class="mt-1 whitespace-pre-line text-sm leading-6 text-slate-700">
+                                                            {{ $detailSesi->keterangan_tugas ?: '-' }}
+                                                        </p>
+                                                    </div>
+
+                                                    {{-- KETERANGAN LEMBUR --}}
+                                                    @if($detailSesi->keterangan_lembur)
+                                                    <div class="rounded-xl border border-amber-200 bg-amber-50 p-3">
+                                                        <p class="text-xs font-semibold text-amber-800">
+                                                            Keterangan Lembur
+                                                        </p>
+
+                                                        <p class="mt-1 whitespace-pre-line text-sm leading-6 text-amber-900">
+                                                            {{ $detailSesi->keterangan_lembur }}
+                                                        </p>
+                                                    </div>
+                                                    @endif
+
+                                                    {{-- KETERANGAN GPS --}}
+                                                    @if($gpsBermasalah || $detailSesi->alasan_gps_gagal)
+                                                    <div class="rounded-xl border border-rose-200 bg-rose-50 p-3">
+                                                        <p class="text-xs font-semibold text-rose-700">
+                                                            Keterangan GPS
+                                                        </p>
+
+                                                        <p class="mt-1 whitespace-pre-line text-sm leading-6 text-rose-800">
+                                                            {{ $detailSesi->alasan_gps_gagal ?: 'Lokasi GPS tidak berhasil diperoleh.' }}
+                                                        </p>
+                                                    </div>
+                                                    @endif
+
+                                                    {{-- INFORMASI GPS --}}
+                                                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                                                        <span class="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-600">
+                                                            Akurasi GPS:
+                                                            {{ $detailSesi->akurasi_gps ? $detailSesi->akurasi_gps . ' meter' : 'Tidak tersedia' }}
+                                                        </span>
+
+                                                        @if($detailSesi->status_gps)
+                                                        <span class="rounded-lg px-2.5 py-1.5 {{ $gpsBermasalah ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700' }}">
+                                                            GPS:
+                                                            {{ ucfirst(str_replace('_', ' ', $detailSesi->status_gps)) }}
+                                                        </span>
+                                                        @endif
+                                                    </div>
+
+                                                    {{-- LOKASI --}}
+                                                    @if($detailSesi->latitude !== null && $detailSesi->longitude !== null)
+                                                    <a href="https://www.google.com/maps?q={{ $detailSesi->latitude }},{{ $detailSesi->longitude }}"
+                                                        target="_blank"
+                                                        rel="noopener"
+                                                        class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 transition hover:text-slate-950 hover:underline">
+
+                                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none"
+                                                            stroke="currentColor" stroke-width="1.8"
+                                                            stroke-linecap="round" stroke-linejoin="round">
+                                                            <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" />
+                                                            <circle cx="12" cy="10" r="2.5" />
+                                                        </svg>
+
+                                                        Lihat lokasi di Google Maps
+                                                    </a>
+                                                    @endif
+
+                                                    {{-- FOTO ABSENSI --}}
+                                                    @if($detailSesi->foto)
+                                                    @php
+                                                    $fotoTampilan = $detailSesi->foto_watermark ?: $detailSesi->foto;
+                                                    @endphp
+
+                                                    <div>
+                                                        <p class="mb-2 text-xs font-semibold text-slate-500">
+                                                            Foto Absensi
+                                                        </p>
+
+                                                        <a href="{{ asset('storage/' . $fotoTampilan) }}"
+                                                            target="_blank"
+                                                            rel="noopener"
+                                                            class="block">
+
+                                                            <img src="{{ asset('storage/' . $fotoTampilan) }}"
+                                                                alt="Foto absensi {{ $jenisSesi }}"
+                                                                class="h-48 w-full rounded-xl border border-slate-200 bg-slate-100 object-cover transition hover:opacity-95 sm:h-56">
+
+                                                            <p class="mt-2 text-center text-xs text-slate-400">
+                                                                Klik foto untuk memperbesar
+                                                            </p>
+                                                        </a>
+                                                    </div>
+                                                    @else
+                                                    <div class="rounded-xl border border-dashed border-slate-200 bg-slate-50 py-6 text-center">
+                                                        <p class="text-xs text-slate-400">
+                                                            Foto absensi tidak tersedia
+                                                        </p>
+                                                    </div>
+                                                    @endif
+
+                                                    {{-- CATATAN VALIDASI --}}
+                                                    @if($detailSesi->catatan_validasi)
+                                                    <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                                                        <p class="text-xs font-semibold text-slate-500">
+                                                            Catatan Validasi
+                                                        </p>
+
+                                                        <p class="mt-1 whitespace-pre-line text-sm leading-6 text-slate-700">
+                                                            {{ $detailSesi->catatan_validasi }}
+                                                        </p>
+                                                    </div>
+                                                    @endif
+
+                                                </div>
+
+                                                @else
+
+                                                <div class="px-4 py-10 text-center">
+                                                    <div class="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+                                                        <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none"
+                                                            stroke="currentColor" stroke-width="1.8"
+                                                            stroke-linecap="round" stroke-linejoin="round">
+                                                            <circle cx="12" cy="12" r="9" />
+                                                            <path d="M12 8v4m0 4h.01" />
+                                                        </svg>
+                                                    </div>
+
+                                                    <p class="mt-3 text-sm font-semibold text-slate-500">
+                                                        Belum melakukan absensi
+                                                    </p>
+
+                                                    <p class="mt-1 text-xs text-slate-400">
+                                                        Data sesi ini belum tersedia.
+                                                    </p>
+                                                </div>
+
+                                                @endif
+
+                                            </div>
+
+                                            @endforeach
+
+                                        </div>
+                                    </div>
+
+                                </td>
+                            </tr>
+
+                            @empty
+
+                            <tr>
+                                <td colspan="8" class="px-5 py-14 text-center">
+                                    <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+                                        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none"
+                                            stroke="currentColor" stroke-width="1.7"
+                                            stroke-linecap="round" stroke-linejoin="round">
+                                            <rect x="3" y="5" width="18" height="16" rx="2" />
+                                            <path d="M16 3v4M8 3v4M3 10h18" />
+                                        </svg>
+                                    </div>
+
+                                    <p class="mt-3 text-sm font-semibold text-slate-700">
+                                        Belum ada data absensi
+                                    </p>
+
+                                    <p class="mt-1 text-xs text-slate-400">
+                                        Belum ada data absensi untuk tanggal ini.
+                                    </p>
+                                </td>
+                            </tr>
+
+                            @endforelse
+
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            {{-- FOOTER TABEL --}}
+            @if($absensiHarian->count() > 0)
+            <div class="mt-4 flex flex-col gap-2 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
+                <p>
+                    Menampilkan
+                    <span class="font-semibold text-slate-600">{{ $absensiHarian->count() }}</span>
+                    data karyawan.
+                </p>
+
+                <p>
+                    Klik tombol <span class="font-semibold text-slate-600">Lihat</span>
+                    untuk membuka rincian absensi.
+                </p>
+            </div>
+            @endif
+
+        </div>
+    </section>
+
+
+    @else
+
+    {{-- ===================================================== --}}
+    {{-- RIWAYAT ABSENSI BULANAN --}}
+    {{-- ===================================================== --}}
+
+
+    {{-- ===================================================== --}}
+    {{-- REKAPITULASI ABSENSI BULANAN --}}
+    {{-- ===================================================== --}}
+
+    <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+
+        {{-- SECTION HEADER --}}
+        <div class="flex flex-col gap-4 border-b border-slate-200 px-5 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+
+            <div>
+                <div class="flex items-center gap-2.5">
+                    <span class="h-2 w-2 rounded-full bg-green-500"></span>
+
+                    <h2 class="text-base font-semibold tracking-tight text-slate-900 sm:text-lg">
+                        Rekapitulasi Absensi Bulanan
+                    </h2>
+                </div>
+
+                <p class="mt-1.5 text-sm leading-6 text-slate-500">
+                    Ringkasan kehadiran, keterlambatan, dan total lembur setiap karyawan.
+                </p>
+            </div>
+
+
+            {{-- FILTER & EXPORT --}}
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
+
+                {{-- FILTER BULAN --}}
+                <form action="{{ route('admin.absensi.index') }}"
                     method="GET"
-                    class="flex flex-col gap-2 sm:flex-row sm:items-end">
+                    class="flex items-end gap-2">
 
                     <input type="hidden" name="mode" value="bulanan">
 
                     <div>
-                        <label
-                            for="filter_bulan"
-                            class="mb-1.5 block text-xs font-semibold text-slate-500">
-                            Pilih Bulan
+                        <label for="filter_bulan"
+                            class="mb-1.5 block text-xs font-semibold text-slate-600">
+                            Periode Bulan
                         </label>
 
                         <input
-                            type="month"
                             id="filter_bulan"
+                            type="month"
                             name="filter_bulan"
                             value="{{ $bulanFilter }}"
-                            onchange="this.form.submit()"
-                            class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-700 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100 sm:w-auto">
+                            class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-700 outline-none transition focus:border-slate-500 focus:ring-4 focus:ring-slate-100">
                     </div>
 
-                    <a
-                        href="{{ route('admin.absensi.index', ['mode' => 'bulanan']) }}"
-                        class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">
-                        Reset
-                    </a>
+                    <button
+                        type="submit"
+                        class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 active:bg-black">
 
+                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round"
+                                stroke-width="2"
+                                d="M4 7h16M7 12h10M10 17h4" />
+                        </svg>
+
+                        Terapkan
+                    </button>
+                </form>
+
+
+                {{-- EXPORT EXCEL --}}
+                <form action="{{ route('admin.absensi.export') }}" method="GET">
+
+                    <input type="hidden" name="filter_bulan" value="{{ $bulanFilter }}">
+
+                    <button
+                        type="submit"
+                        class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 hover:text-slate-900 sm:w-auto">
+
+                        <svg class="h-4 w-4 text-emerald-600" viewBox="0 0 24 24"
+                            fill="none" stroke="currentColor"
+                            stroke-width="1.8" stroke-linecap="round"
+                            stroke-linejoin="round">
+                            <path d="M12 3v12m0 0 4-4m-4 4-4-4" />
+                            <path d="M4 17v3h16v-3" />
+                        </svg>
+
+                        Export Excel
+                    </button>
                 </form>
 
             </div>
+        </div>
 
-            {{-- Project List --}}
-            <div class="p-4 sm:p-6">
 
-                @if($proyekBulanan->count())
+        {{-- TABLE DESCRIPTION --}}
+        <div class="flex flex-col gap-1 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
 
-                    <div class="mb-5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <h3 class="text-sm font-semibold text-slate-800">
+                    Daftar Kehadiran Karyawan
+                </h3>
 
-                        <p class="text-sm text-slate-500">
-                            Menampilkan
-                            <span class="font-semibold text-slate-800">
-                                {{ $proyekBulanan->count() }} proyek
-                            </span>
-                            dengan laporan disetujui.
-                        </p>
+                <p class="mt-1 text-xs leading-5 text-slate-500">
+                    Data rekapitulasi berdasarkan periode yang dipilih.
+                </p>
+            </div>
 
-                        <span class="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">
-                            {{ \Carbon\Carbon::createFromFormat('Y-m', $bulanFilter)->translatedFormat('F Y') }}
-                        </span>
+            <p class="text-xs font-medium text-slate-500">
+                {{ $rekapAbsensiBulanan->count() }} karyawan
+            </p>
+        </div>
 
-                    </div>
 
-                    <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {{-- TABLE --}}
+        <div class="px-4 pb-4 sm:px-6 sm:pb-6">
 
-                        @foreach($proyekBulanan as $proyek)
+            <div class="overflow-hidden rounded-xl border border-slate-200">
 
-                            <article class="group flex flex-col rounded-2xl border border-slate-200 bg-white p-5 transition duration-200 hover:border-slate-400 hover:shadow-sm">
+                <div class="overflow-x-auto">
+                    <table class="min-w-[850px] w-full divide-y divide-slate-200">
 
-                                {{-- Project Identity --}}
-                                <div class="flex items-start justify-between gap-3">
+                        <thead class="bg-slate-50">
+                            <tr>
+                                <th class="w-16 px-5 py-4 text-center text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">
+                                    No.
+                                </th>
 
-                                    <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50">
+                                <th class="px-5 py-4 text-left text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">
+                                    Nama Karyawan
+                                </th>
 
-                                        <svg class="h-5 w-5 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                                stroke-width="1.8"
-                                                d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4M9 9v.01M9 12v.01M9 15v.01M9 18v.01M15 12v.01M15 15v.01M15 18v.01" />
-                                        </svg>
+                                <th class="px-5 py-4 text-center text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">
+                                    Total Hadir
+                                </th>
+
+                                <th class="px-5 py-4 text-center text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">
+                                    Terlambat
+                                </th>
+
+                                <th class="px-5 py-4 text-center text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">
+                                    Total Lembur
+                                </th>
+
+                                <th class="w-44 px-5 py-4 text-right text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">
+                                    Aksi
+                                </th>
+                            </tr>
+                        </thead>
+
+
+                        <tbody class="divide-y divide-slate-100 bg-white">
+
+                            @forelse($rekapAbsensiBulanan as $index => $rekap)
+
+                            @php
+                            $pegawai = $rekap->pegawai;
+
+                            $totalLembur = (int) $rekap->total_lembur_menit;
+
+                            $jamLembur = intdiv($totalLembur, 60);
+                            $menitLembur = $totalLembur % 60;
+                            @endphp
+
+                            <tr class="transition-colors hover:bg-slate-50">
+
+                                {{-- NUMBER --}}
+                                <td class="px-5 py-4 text-center">
+                                    <span class="text-sm font-medium text-slate-400">
+                                        {{ $index + 1 }}
+                                    </span>
+                                </td>
+
+
+                                {{-- EMPLOYEE --}}
+                                <td class="whitespace-nowrap px-5 py-4">
+                                    <div class="flex items-center gap-3">
+
+                                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-sm font-semibold text-slate-700">
+                                            {{ strtoupper(substr($pegawai->nama ?? 'K', 0, 1)) }}
+                                        </div>
+
+                                        <div class="min-w-0">
+                                            <p class="text-sm font-semibold text-slate-800">
+                                                {{ $pegawai->nama ?? '-' }}
+                                            </p>
+
+                                            <p class="mt-1 text-xs text-slate-500">
+                                                {{ $pegawai->jabatan?->nama_jabatan ?? '-' }}
+                                            </p>
+                                        </div>
 
                                     </div>
+                                </td>
 
-                                    <span class="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
-                                        Tervalidasi
+
+                                {{-- TOTAL ATTENDANCE --}}
+                                <td class="whitespace-nowrap px-5 py-4 text-center">
+                                    <span class="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
+                                        <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+
+                                        {{ $rekap->total_hadir }} hari
+                                    </span>
+                                </td>
+
+
+                                {{-- LATE --}}
+                                <td class="whitespace-nowrap px-5 py-4 text-center">
+
+                                    @if($rekap->jumlah_terlambat > 0)
+
+                                    <span class="inline-flex items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700">
+                                        <span class="h-1.5 w-1.5 rounded-full bg-rose-500"></span>
+
+                                        {{ $rekap->jumlah_terlambat }} kali
                                     </span>
 
-                                </div>
+                                    @else
 
-                                {{-- Project Name --}}
-                                <div class="mt-4 min-w-0">
+                                    <span class="text-sm font-medium text-slate-400">
+                                        0 kali
+                                    </span>
 
-                                    <h3 class="text-base font-semibold leading-6 text-slate-800">
-                                        {{ $proyek->nama_proyek }}
-                                    </h3>
+                                    @endif
 
-                                    <p class="mt-1.5 flex items-center gap-1.5 text-xs text-slate-500">
+                                </td>
 
-                                        <svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                                stroke-width="1.8"
-                                                d="M12 21s7-4.4 7-11a7 7 0 10-14 0c0 6.6 7 11 7 11z" />
-                                            <circle cx="12" cy="10" r="2.3" stroke-width="1.8" />
-                                        </svg>
 
-                                        {{ $proyek->lokasi ?: 'Lokasi tidak tersedia' }}
+                                {{-- OVERTIME --}}
+                                <td class="whitespace-nowrap px-5 py-4 text-center">
 
-                                    </p>
+                                    @if($totalLembur > 0)
 
-                                </div>
+                                    <span class="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
+                                        <span class="h-1.5 w-1.5 rounded-full bg-blue-500"></span>
 
-                                {{-- Statistics --}}
-                                <div class="mt-5 grid grid-cols-2 gap-3">
+                                        @if($jamLembur > 0)
+                                        {{ $jamLembur }} jam
+                                        @endif
 
-                                    <div class="rounded-xl bg-slate-50 p-3">
-                                        <p class="text-xs text-slate-500">
-                                            Laporan Harian
-                                        </p>
+                                        @if($menitLembur > 0)
+                                        {{ $menitLembur }} menit
+                                        @endif
+                                    </span>
 
-                                        <p class="mt-1.5 text-xl font-semibold text-slate-900">
-                                            {{ number_format($proyek->total_laporan_bulanan) }}
-                                        </p>
-                                    </div>
+                                    @else
 
-                                    <div class="rounded-xl bg-slate-50 p-3">
-                                        <p class="text-xs text-slate-500">
-                                            Data Kehadiran
-                                        </p>
+                                    <span class="text-sm font-medium text-slate-400">
+                                        -
+                                    </span>
 
-                                        <p class="mt-1.5 text-xl font-semibold text-slate-900">
-                                            {{ number_format($proyek->total_absensi_bulanan) }}
-                                        </p>
-                                    </div>
+                                    @endif
 
-                                </div>
+                                </td>
 
-                                {{-- Action --}}
-                                <div class="mt-5 border-t border-slate-100 pt-4">
+
+                                {{-- ACTION --}}
+                                <td class="whitespace-nowrap px-5 py-4 text-right">
 
                                     <a
-                                        href="{{ route('admin.absensi.detail', [
-                                            'proyek' => $proyek->id,
-                                            'filter_bulan' => $bulanFilter
-                                        ]) }}"
-                                        class="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800">
+                                        href="{{ route('admin.absensi.pegawai.riwayat', $pegawai->id) }}?bulan={{ $bulanFilter }}"
+                                        class="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-3.5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 active:bg-black">
 
-                                        Lihat Riwayat Absensi
-
-                                        <svg class="h-4 w-4 transition-transform group-hover:translate-x-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
+                                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round"
                                                 stroke-width="1.8"
-                                                d="M5 12h14m-6-6l6 6-6 6" />
+                                                d="M2.25 12s3.75-6 9.75-6 9.75 6 9.75 6-3.75 6-9.75 6-9.75-6-9.75-6z" />
+                                            <circle cx="12" cy="12" r="2.5" />
                                         </svg>
 
+                                        Detail
                                     </a>
 
-                                </div>
+                                </td>
 
-                            </article>
+                            </tr>
 
-                        @endforeach
+                            @empty
 
-                    </div>
+                            {{-- EMPTY STATE --}}
+                            <tr>
+                                <td colspan="6" class="px-5 py-16 text-center">
 
-                @else
+                                    <div class="mx-auto flex max-w-sm flex-col items-center">
 
-                    {{-- Empty State --}}
-                    <div class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-6 py-14 text-center">
+                                        <div class="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50">
+                                            <svg class="h-6 w-6 text-slate-400"
+                                                fill="none" stroke="currentColor"
+                                                viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round"
+                                                    stroke-width="1.5"
+                                                    d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+                                            </svg>
+                                        </div>
 
-                        <div class="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-white shadow-sm">
-                            <svg class="h-7 w-7 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="1.5"
-                                    d="M9 12l2 2 4-4m5-3v10a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2h12a2 2 0 012 2z" />
-                            </svg>
-                        </div>
+                                        <h3 class="mt-4 text-sm font-semibold text-slate-800">
+                                            Belum Ada Data Absensi
+                                        </h3>
 
-                        <h3 class="mt-5 text-base font-semibold text-slate-800">
-                            Tidak Ada Riwayat Absensi
-                        </h3>
+                                        <p class="mt-2 max-w-xs text-sm leading-6 text-slate-500">
+                                            Tidak ditemukan data rekapitulasi karyawan pada periode yang dipilih.
+                                        </p>
 
-                        <p class="mt-2 max-w-sm text-sm leading-6 text-slate-500">
-                            Belum terdapat laporan absensi yang disetujui untuk bulan
-                            {{ \Carbon\Carbon::createFromFormat('Y-m', $bulanFilter)->translatedFormat('F Y') }}.
-                        </p>
+                                    </div>
 
-                    </div>
+                                </td>
+                            </tr>
 
-                @endif
+                            @endforelse
 
+                        </tbody>
+                    </table>
+                </div>
             </div>
-        </section>
+        </div>
 
+
+        {{-- FOOTER --}}
+        @if($rekapAbsensiBulanan->isNotEmpty())
+        <div class="border-t border-slate-200 bg-slate-50/50 px-5 py-3.5 sm:px-6">
+            <p class="text-xs text-slate-500">
+                Menampilkan
+                <span class="font-semibold text-slate-700">
+                    {{ $rekapAbsensiBulanan->count() }} karyawan
+                </span>
+                untuk periode
+                <span class="font-semibold text-slate-700">
+                    {{ \Illuminate\Support\Carbon::createFromFormat('Y-m', $bulanFilter)->translatedFormat('F Y') }}
+                </span>.
+            </p>
+        </div>
+        @endif
+
+    </section>
     @endif
 
 </div>
 
+{{-- ============================================================= --}}
+{{-- SWEETALERT --}}
+{{-- ============================================================= --}}
 
-{{-- =========================================================
-    HIDDEN VALIDATION FORMS
-========================================================= --}}
-@if($isAdmin)
-
-    <form id="formSetujuiAbsensi" method="POST" class="hidden">
-        @csrf
-    </form>
-
-    <form id="formTolakAbsensi" method="POST" class="hidden">
-        @csrf
-    </form>
-
-@endif
-
-
-{{-- =========================================================
-    SCRIPTS
-========================================================= --}}
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
 <script>
-    function toggleDetail(id, button) {
-        const panel = document.getElementById(id);
+    document.addEventListener('DOMContentLoaded', () => {
 
-        if (!panel) return;
+        /*
+        |--------------------------------------------------------------------------
+        | EXPAND / COLLAPSE ANTREAN VALIDASI
+        |--------------------------------------------------------------------------
+        */
 
-        const willOpen = panel.classList.contains('hidden');
+        document.querySelectorAll('.btn-expand-antrean').forEach((button) => {
+            button.addEventListener('click', () => {
 
-        panel.classList.toggle('hidden');
+                const targetId = button.dataset.expandTarget;
+                const detailElement = document.getElementById(targetId);
 
-        const chevron = button.querySelector('[data-chevron]');
+                if (!detailElement) return;
 
-        if (chevron) {
-            chevron.classList.toggle('rotate-180', willOpen);
-        }
+                const sedangTerbuka = !detailElement.classList.contains('hidden');
 
-        button.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    }
+                detailElement.classList.toggle('hidden', sedangTerbuka);
 
-    @if($isAdmin)
+                button.setAttribute('aria-expanded', String(!sedangTerbuka));
 
-        function konfirmasiAbsensi(aksi, proyek, tanggal) {
-            const isSetujui = aksi === 'setujui';
+                const label = button.querySelector('.label-expand');
+                const icon = button.querySelector('.icon-expand');
 
-            const form = document.getElementById(
-                isSetujui ? 'formSetujuiAbsensi' : 'formTolakAbsensi'
-            );
-
-            const routeBase = isSetujui
-                ? @json(route('admin.absensi.setujui', [
-                    'proyek' => '__PROYEK__',
-                    'tanggal' => '__TANGGAL__'
-                ]))
-                : @json(route('admin.absensi.tolak', [
-                    'proyek' => '__PROYEK__',
-                    'tanggal' => '__TANGGAL__'
-                ]));
-
-            form.action = routeBase
-                .replace('__PROYEK__', encodeURIComponent(proyek))
-                .replace('__TANGGAL__', encodeURIComponent(tanggal));
-
-            Swal.fire({
-                title: isSetujui
-                    ? 'Setujui laporan absensi?'
-                    : 'Tolak laporan absensi?',
-
-                text: isSetujui
-                    ? 'Pastikan laporan kegiatan dan kehadiran telah diperiksa.'
-                    : 'Laporan untuk proyek dan tanggal ini akan ditolak.',
-
-                icon: 'warning',
-                showCancelButton: true,
-                confirmButtonText: isSetujui ? 'Ya, setujui' : 'Ya, tolak',
-                cancelButtonText: 'Batal',
-                reverseButtons: true,
-                focusCancel: true,
-                buttonsStyling: false,
-
-                customClass: {
-                    popup: 'rounded-2xl',
-                    title: 'text-lg font-semibold text-slate-800',
-                    htmlContainer: 'text-sm text-slate-500',
-
-                    confirmButton: isSetujui
-                        ? 'rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white mx-1'
-                        : 'rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white mx-1',
-
-                    cancelButton: 'rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 mx-1'
+                if (label) {
+                    label.textContent = sedangTerbuka ?
+                        'Periksa Absensi' :
+                        'Tutup Detail';
                 }
 
-            }).then((result) => {
+                if (icon) {
+                    icon.classList.toggle('rotate-180', !sedangTerbuka);
+                }
+
+            });
+        });
+
+        /*
+        |--------------------------------------------------------------------------
+        | EXPAND / COLLAPSE REKAP HARIAN DAN BULANAN
+        |--------------------------------------------------------------------------
+        */
+
+        document.querySelectorAll('.btn-expand-detail').forEach((button) => {
+            button.addEventListener('click', () => {
+
+                const targetId = button.dataset.expandTarget;
+                const detailRow = document.getElementById(targetId);
+
+                if (!detailRow) return;
+
+                const sedangTerbuka = !detailRow.classList.contains('hidden');
+
+                detailRow.classList.toggle('hidden', sedangTerbuka);
+
+                button.setAttribute('aria-expanded', String(!sedangTerbuka));
+
+                const label = button.querySelector('.label-expand');
+                const icon = button.querySelector('.icon-expand');
+
+                if (label) {
+                    label.textContent = sedangTerbuka ? 'Lihat' : 'Tutup';
+                }
+
+                if (icon) {
+                    icon.classList.toggle('rotate-180', !sedangTerbuka);
+                }
+
+            });
+        });
+
+        /*
+        |--------------------------------------------------------------------------
+        | SETUJUI ABSENSI
+        |--------------------------------------------------------------------------
+        */
+
+        document.querySelectorAll('.btn-setujui-sesi').forEach((button) => {
+            button.addEventListener('click', async () => {
+
+                const form = button.closest('form');
+
+                if (!form) return;
+
+                const result = await Swal.fire({
+                    title: 'Setujui absensi ini?',
+                    text: 'Validasi hanya berlaku untuk sesi ini, tidak mengubah sesi lainnya.',
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonText: 'Ya, setujui',
+                    cancelButtonText: 'Batal',
+                    reverseButtons: true,
+                    buttonsStyling: false,
+                    customClass: {
+                        popup: 'rounded-2xl',
+                        confirmButton: 'mx-1 rounded-lg bg-[#0c2340] px-4 py-2.5 text-sm font-semibold text-white',
+                        cancelButton: 'mx-1 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600'
+                    }
+                });
+
                 if (result.isConfirmed) {
                     form.submit();
                 }
+
             });
-        }
-
-    @endif
-
-    @if(session('success'))
-
-        Swal.fire({
-            icon: 'success',
-            title: 'Berhasil',
-            text: @json(session('success')),
-            confirmButtonText: 'Mengerti',
-            buttonsStyling: false,
-
-            customClass: {
-                popup: 'rounded-2xl',
-                title: 'text-lg font-semibold text-slate-800',
-                htmlContainer: 'text-sm text-slate-500',
-                confirmButton: 'rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white'
-            }
         });
 
-    @elseif(session('error'))
+        /*
+        |--------------------------------------------------------------------------
+        | TOLAK ABSENSI
+        |--------------------------------------------------------------------------
+        */
 
-        Swal.fire({
-            icon: 'error',
-            title: 'Terjadi Kesalahan',
-            text: @json(session('error')),
-            confirmButtonText: 'Mengerti',
-            buttonsStyling: false,
+        document.querySelectorAll('.btn-tolak-sesi').forEach((button) => {
+            button.addEventListener('click', async () => {
 
-            customClass: {
-                popup: 'rounded-2xl',
-                title: 'text-lg font-semibold text-slate-800',
-                htmlContainer: 'text-sm text-slate-500',
-                confirmButton: 'rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white'
-            }
+                const form = button.closest('form');
+
+                if (!form) return;
+
+                const result = await Swal.fire({
+                    title: 'Tolak absensi ini?',
+                    input: 'textarea',
+                    inputLabel: 'Alasan penolakan',
+                    inputPlaceholder: 'Tuliskan alasan penolakan...',
+                    inputAttributes: {
+                        'aria-label': 'Alasan penolakan'
+                    },
+                    inputValidator: (value) => {
+                        return !value || !value.trim() ?
+                            'Alasan penolakan wajib diisi.' :
+                            undefined;
+                    },
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: 'Tolak absensi',
+                    cancelButtonText: 'Batal',
+                    reverseButtons: true,
+                    buttonsStyling: false,
+                    customClass: {
+                        popup: 'rounded-2xl',
+                        confirmButton: 'mx-1 rounded-lg bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white',
+                        cancelButton: 'mx-1 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600'
+                    }
+                });
+
+                if (result.isConfirmed) {
+
+                    const inputCatatan = form.querySelector('input[name="catatan"]');
+
+                    if (inputCatatan) {
+                        inputCatatan.value = result.value.trim();
+                    }
+
+                    form.submit();
+                }
+
+            });
         });
 
-    @endif
+    });
 </script>
-
 @endsection
