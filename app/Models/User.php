@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -51,15 +52,24 @@ class User extends Authenticatable
         return $this->role === 'pengawas';
     }
 
+    public function isKaryawan(): bool
+    {
+        return $this->role === 'karyawan';
+    }
+
+    /**
+     * Memeriksa apakah akun diperbolehkan mengakses sistem.
+     */
     public function canAccessSystem(): bool
     {
-        // Admin dan Super Admin tetap memiliki akses.
+        // Admin dan Super Admin memiliki akses administratif.
         if ($this->isSuperAdmin() || $this->isAdmin()) {
             return true;
         }
 
-        // Role selain yang dikenal tidak diperbolehkan.
-        if (!$this->isPengawas()) {
+        // Hanya Pengawas dan Karyawan yang boleh
+        // menggunakan akses berdasarkan data pegawai.
+        if (!$this->isPengawas() && !$this->isKaryawan()) {
             return false;
         }
 
@@ -67,17 +77,25 @@ class User extends Authenticatable
             ->with('jabatan')
             ->first();
 
-        // Akun Pengawas wajib terhubung dengan data pegawai.
+        // Akun wajib terhubung dengan data pegawai.
         if (!$pegawai) {
             return false;
         }
 
-        // Pegawai nonaktif tidak boleh login.
+        // Pegawai nonaktif tidak diperbolehkan login.
         if ($pegawai->status !== 'aktif') {
             return false;
         }
 
-        // Jabatan terbaru harus mengizinkan login.
+        // Jabatan harus mengizinkan login.
         return $pegawai->jabatan?->allowsLogin() ?? false;
+    }
+
+    public function laporanProgress(): HasMany
+    {
+        return $this->hasMany(
+            LaporanProgressProyek::class,
+            'pengawas_id'
+        );
     }
 }

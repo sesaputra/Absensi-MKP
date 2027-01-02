@@ -12,7 +12,6 @@ class AuthController extends Controller
     /**
      * Proses autentikasi pengguna.
      */
-
     public function authenticate(Request $request): RedirectResponse
     {
         $credentials = $request->validate([
@@ -50,8 +49,8 @@ class AuthController extends Controller
             return redirect()->intended('/dashboard');
         }
 
-        // Pengawas.
-        if ($user->isPengawas()) {
+        // Pengawas dan Karyawan.
+        if ($user->isPengawas() || $user->isKaryawan()) {
             return redirect()->intended('/pengawas/dashboard');
         }
 
@@ -65,7 +64,6 @@ class AuthController extends Controller
         ]);
     }
 
-
     /**
      * Logout pengguna.
      */
@@ -73,10 +71,7 @@ class AuthController extends Controller
     {
         Auth::logout();
 
-        // Hapus session login.
         $request->session()->invalidate();
-
-        // Regenerasi CSRF token.
         $request->session()->regenerateToken();
 
         return redirect()->route('login');

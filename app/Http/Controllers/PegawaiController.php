@@ -17,14 +17,29 @@ class PegawaiController extends Controller
      */
     private const ALLOWED_ROLES = ['admin', 'super_admin'];
 
+    /**
+     * Role pegawai yang ditentukan berdasarkan jabatan.
+     */
+    private const EMPLOYEE_ROLES = ['pengawas', 'karyawan'];
+
     private function authorizeManage(): void
     {
         if (
             !Auth::check() ||
-            !in_array(Auth::user()->role, self::ALLOWED_ROLES)
+            !in_array(Auth::user()->role, self::ALLOWED_ROLES, true)
         ) {
             abort(403, 'Anda tidak memiliki hak akses.');
         }
+    }
+
+    /**
+     * Menentukan role berdasarkan nama jabatan.
+     */
+    private function determineEmployeeRole(Jabatan $jabatan): string
+    {
+        return strtolower(trim($jabatan->nama_jabatan)) === 'pengawas'
+            ? 'pengawas'
+            : 'karyawan';
     }
 
     public function index()
@@ -35,7 +50,7 @@ class PegawaiController extends Controller
 
         $jabatans = Jabatan::latest()->get();
 
-        // Statistik Pegawai
+        // Statistik Pegawai.
         $totalPegawai = $pegawais->count();
 
         $pegawaiAktif = $pegawais
@@ -46,7 +61,7 @@ class PegawaiController extends Controller
             ->where('status', 'nonaktif')
             ->count();
 
-        // Statistik Jabatan
+        // Statistik Jabatan.
         $totalJabatan = $jabatans->count();
 
         return view(
@@ -75,8 +90,7 @@ class PegawaiController extends Controller
 
         $jabatan = Jabatan::findOrFail($validated['jabatan_id']);
 
-        // Validasi akun dilakukan SEBELUM transaksi dimulai.
-        // Email & password wajib hanya jika jabatan boleh login.
+        // Email dan password wajib jika jabatan mengizinkan login.
         if ($jabatan->allowsLogin()) {
             $request->validate([
                 'email'    => ['required', 'email', 'max:255', 'unique:users,email'],
@@ -85,7 +99,6 @@ class PegawaiController extends Controller
         }
 
         DB::transaction(function () use ($request, $validated, $jabatan) {
-
             $userId = null;
 
             if ($jabatan->allowsLogin()) {
@@ -93,7 +106,7 @@ class PegawaiController extends Controller
                     'name'     => $validated['nama'],
                     'email'    => $request->email,
                     'password' => Hash::make($request->password),
-                    'role'     => 'pengawas',
+                    'role'     => $this->determineEmployeeRole($jabatan),
                 ]);
 
                 $userId = $user->id;
@@ -124,17 +137,9 @@ class PegawaiController extends Controller
 
         $jabatan = Jabatan::findOrFail($validated['jabatan_id']);
 
-        /*
-        |--------------------------------------------------------------------------
-        | VALIDASI AKUN (sebelum transaksi)
-        |--------------------------------------------------------------------------
-        | - Pegawai sudah punya akun  : email wajib, password opsional.
-        | - Pegawai belum punya akun
-        |   dan jabatan boleh login   : email & password wajib (akun baru).
-        | - Selain itu                : tidak ada akun yang diproses.
-        */
         $hasAccount = !empty($pegawai->user_id);
 
+        // Validasi akun sebelum transaksi.
         if ($hasAccount) {
             $request->validate([
                 'email' => [
@@ -152,38 +157,55 @@ class PegawaiController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($request, $pegawai, $jabatan, $validated, $hasAccount) {
-
+        DB::transaction(function () use (
+            $request,
+            $pegawai,
+            $jabatan,
+            $validated,
+            $hasAccount
+        ) {
             if ($hasAccount) {
-                // 1. Akun lama: tetap bisa diperbarui walau jabatan baru tidak can_login.
+                // Memperbarui akun yang sudah tersedia.
                 $user = User::findOrFail($pegawai->user_id);
 
-                $user->name  = $validated['nama'];
+                $user->name = $validated['nama'];
                 $user->email = $request->email;
 
-                // Password kosong = tidak mengubah password lama.
                 if ($request->filled('password')) {
                     $user->password = Hash::make($request->password);
                 }
 
+                // Role Admin dan Super Admin tidak boleh tertimpa.
+                // Role Pengawas dan Karyawan mengikuti jabatan terbaru.
+                if (
+                    in_array(
+                        $user->role,
+                        self::EMPLOYEE_ROLES,
+                        true
+                    )
+                    && $jabatan->allowsLogin()
+                ) {
+                    $user->role = $this->determineEmployeeRole($jabatan);
+                }
+
                 $user->save();
             } elseif ($jabatan->allowsLogin()) {
-                // 2. Belum punya akun & jabatan baru boleh login (mis. Tukang -> Pengawas).
+                // Membuat akun jika sebelumnya belum tersedia.
                 $user = User::create([
                     'name'     => $validated['nama'],
                     'email'    => $request->email,
                     'password' => Hash::make($request->password),
-                    'role'     => 'pengawas',
+                    'role'     => $this->determineEmployeeRole($jabatan),
                 ]);
 
                 $pegawai->user_id = $user->id;
             }
 
-            // 3. Simpan data pegawai.
-            $pegawai->nama       = $validated['nama'];
+            // Menyimpan perubahan data pegawai.
+            $pegawai->nama = $validated['nama'];
             $pegawai->jabatan_id = $validated['jabatan_id'];
-            $pegawai->no_telp    = $validated['no_telp'] ?? null;
-            $pegawai->status     = $validated['status'];
+            $pegawai->no_telp = $validated['no_telp'] ?? null;
+            $pegawai->status = $validated['status'];
 
             $pegawai->save();
         });
@@ -196,8 +218,7 @@ class PegawaiController extends Controller
         $this->authorizeManage();
 
         DB::transaction(function () use ($pegawai) {
-
-            // Akun hanya dihapus ketika pegawai benar-benar dihapus.
+            // Akun dihapus hanya ketika data pegawai dihapus.
             if ($pegawai->user_id) {
                 User::find($pegawai->user_id)?->delete();
             }

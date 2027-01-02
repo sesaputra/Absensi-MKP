@@ -1,585 +1,552 @@
 @extends('layouts.mobile')
 
-@section('title', 'Dashboard Pengawas')
+@section('title', 'Dashboard')
 
 @section('content')
 
-<div class="min-h-screen bg-slate-100">
+@php
+$totalProyek = $proyeks->count();
 
-    <div class="mx-auto min-h-screen w-full max-w-md bg-slate-50 pb-24 shadow-sm md:max-w-3xl lg:max-w-6xl">
+$totalProyekBerjalan = $proyeks
+->where('status', 'Berjalan')
+->count();
 
-        {{-- =========================================================
-            HEADER & PROFILE
-        ========================================================== --}}
-        <header class="relative overflow-hidden rounded-b-[2rem] bg-[#0c2340] px-5 pb-6 pt-7 shadow-lg sm:px-6 lg:px-8 lg:pb-8 lg:pt-8">
+$totalProyekSelesai = $proyeks
+->where('status', 'Selesai')
+->count();
 
-            {{-- Dekorasi --}}
-            <div class="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/5 blur-2xl"></div>
+$tanggalHariIni = now()->translatedFormat('l, d F Y');
+@endphp
 
-            <div class="pointer-events-none absolute -bottom-10 -left-10 h-32 w-32 rounded-full bg-white/5 blur-2xl"></div>
+<div class="mx-auto max-w-[1600px] px-4 py-6 pb-28 sm:px-6 lg:px-8 lg:py-8">
 
-
-            {{-- PROFILE --}}
-            <div class="relative z-10 flex items-center justify-between gap-4">
-
-                {{-- LEFT --}}
-                <div class="flex min-w-0 items-center gap-3 sm:gap-4">
-
-                    {{-- Avatar --}}
-                    <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-4 border-white/20 bg-slate-100 shadow-inner sm:h-14 sm:w-14">
-
-                        <span class="text-lg font-black text-[#0c2340] sm:text-xl">
-                            {{ substr($pegawai->nama, 0, 1) }}
-                        </span>
-
-                    </div>
-
-
-                    {{-- Informasi --}}
-                    <div class="min-w-0">
-
-                        <p class="text-[10px] font-medium uppercase tracking-[0.14em] text-slate-400 sm:text-[11px]">
-                            Selamat bekerja,
-                        </p>
-
-                        <h1 class="mt-0.5 truncate text-base font-bold leading-tight text-white sm:text-lg">
-                            {{ $pegawai->nama }}
-                        </h1>
-
-                        <span class="mt-1.5 inline-flex max-w-full rounded-md border border-white/10 bg-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-200">
-                            {{ $pegawai->jabatan->nama_jabatan }}
-                        </span>
-
-                    </div>
-
-                </div>
-
-
-                {{-- LOGOUT --}}
-                <form method="POST" action="{{ route('logout') }}" class="shrink-0">
-
-                    @csrf
-
-                    <button
-                        type="submit"
-                        title="Keluar"
-                        class="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-300 shadow-sm transition-all hover:border-rose-500 hover:bg-rose-500/80 hover:text-white sm:h-11 sm:w-11">
-
-                        <svg
-                            class="h-5 w-5"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24">
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="2"
-                                d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                        </svg>
-
-                    </button>
-
-                </form>
-
-            </div>
-
-
-            {{-- =====================================================
-                SUMMARY
-            ====================================================== --}}
-            <div class="relative z-10 mt-6 grid grid-cols-2 gap-3">
-
-                {{-- TOTAL TUGAS --}}
-                <div class="rounded-2xl border border-white/10 bg-white/10 p-4 backdrop-blur-md">
-
-                    <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-                        Total Tugas
-                    </p>
-
-                    <div class="mt-2 flex items-end gap-1.5">
-
-                        <span class="text-2xl font-black leading-none text-white">
-                            {{ $proyekDitugaskan->count() }}
-                        </span>
-
-                        <span class="mb-0.5 text-[11px] font-medium text-slate-300">
-                            Lokasi
-                        </span>
-
-                    </div>
-
-                </div>
-
-
-                {{-- TANGGAL --}}
-                <div class="rounded-2xl border border-white/10 bg-white/10 p-4 text-right backdrop-blur-md">
-
-                    <p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-                        Tanggal
-                    </p>
-
-                    <p class="mt-2 text-sm font-bold text-white sm:text-base">
-                        {{ now()->translatedFormat('d M Y') }}
-                    </p>
-
-                </div>
-
-            </div>
-
-        </header>
-
-
-        {{-- =========================================================
-            SESSION MESSAGE
-        ========================================================== --}}
-        @if(session('success'))
-
-        <div class="mx-5 mt-5 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-emerald-700 shadow-sm sm:mx-6 lg:mx-8">
-
-            <svg
-                class="mt-0.5 h-5 w-5 shrink-0 text-emerald-500"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24">
-                <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M5 13l4 4L19 7" />
-            </svg>
-
-            <span class="text-sm font-semibold leading-5">
-                {{ session('success') }}
-            </span>
-
-        </div>
-
-        @endif
-
-
-        @if(session('error'))
-
-        <div class="mx-5 mt-5 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-rose-700 shadow-sm sm:mx-6 lg:mx-8">
-
-            <svg
-                class="mt-0.5 h-5 w-5 shrink-0 text-rose-500"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24">
-                <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0z" />
-            </svg>
-
-            <span class="text-sm font-semibold leading-5">
-                {{ session('error') }}
-            </span>
-
-        </div>
-
-        @endif
-
-
-        {{-- =========================================================
-            PROJECT SECTION
-        ========================================================== --}}
-        <main class="px-5 pt-7 sm:px-6 lg:px-8 lg:pt-8">
-
-
-            {{-- =========================================================
-        RIWAYAT ABSENSI
+    {{-- =========================================================
+        PAGE INTRODUCTION
     ========================================================== --}}
-            <a
-                href="{{ route('pengawas.riwayat.absensi') }}"
-                class="group mb-6 flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all duration-200 hover:border-[#0c2340]/20 hover:shadow-md sm:p-5">
-                <div class="flex min-w-0 items-center gap-3">
-                    <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#0c2340]/5 text-[#0c2340] transition-colors group-hover:bg-[#0c2340] group-hover:text-white">
-                        <svg
-                            class="h-6 w-6"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24">
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="1.7"
-                                d="M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01" />
-                        </svg>
+    <section class="mb-8">
+        <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+
+            <div>
+                <div class="mb-3 flex items-center gap-2">
+                    <span class="h-1.5 w-1.5 rounded-full bg-black"></span>
+                    <p class="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
+                        Panel Pengawas
+                    </p>
+                </div>
+
+                <h1 class="text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">
+                    Dashboard
+                </h1>
+
+                <p class="mt-2 max-w-xl text-sm leading-6 text-slate-500">
+                    Selamat datang kembali, {{ $pegawai->nama }}.
+                    Pantau penugasan dan aktivitas pekerjaan lapangan Anda melalui halaman ini.
+                </p>
+            </div>
+
+            <div class="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+                <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"
+                            d="M8 7V3m8 4V3M4 11h16M5 5h14a1 1 0 011 1v14H4V6a1 1 0 011-1z" />
+                    </svg>
+                </div>
+
+                <div>
+                    <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Hari ini
+                    </p>
+                    <p class="mt-1 text-xs font-bold text-slate-800">
+                        {{ $tanggalHariIni }}
+                    </p>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+
+    {{-- =========================================================
+        SUMMARY
+    ========================================================== --}}
+    <section class="mb-9">
+
+        <div class="mb-4">
+            <h2 class="text-sm font-bold text-slate-900">
+                Ringkasan Penugasan
+            </h2>
+            <p class="mt-1 text-xs text-slate-500">
+                Gambaran umum proyek yang menjadi tanggung jawab Anda.
+            </p>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+
+            {{-- TOTAL PROYEK --}}
+            <div class="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <p class="text-xs font-semibold text-slate-500">
+                            Total Proyek
+                        </p>
+
+                        <h3 class="mt-3 text-3xl font-extrabold tracking-tight text-slate-950">
+                            {{ $totalProyek }}
+                        </h3>
                     </div>
 
-                    <div class="min-w-0">
-                        <h2 class="text-sm font-bold text-slate-800 sm:text-base">
-                            Riwayat Absensi
-                        </h2>
-
-                        <p class="mt-1 text-xs leading-5 text-slate-500 sm:text-sm">
-                            Lihat catatan dan status absensi sebelumnya.
-                        </p>
+                    <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-900">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"
+                                d="M3 21h18M5 21V7l7-4 7 4v14M9 10h.01M9 14h.01M9 18h.01M15 10h.01M15 14h.01M15 18h.01" />
+                        </svg>
                     </div>
                 </div>
 
-                <svg
-                    class="h-5 w-5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-1 group-hover:text-[#0c2340]"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24">
-                    <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        stroke-width="1.8"
+                <div class="mt-5 flex items-center gap-2 border-t border-slate-100 pt-4">
+                    <span class="text-[11px] font-semibold text-slate-500">
+                        Seluruh penugasan
+                    </span>
+                </div>
+            </div>
+
+
+            {{-- PROYEK BERJALAN --}}
+            <div class="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <p class="text-xs font-semibold text-slate-500">
+                            Proyek Berjalan
+                        </p>
+
+                        <h3 class="mt-3 text-3xl font-extrabold tracking-tight text-slate-950">
+                            {{ $totalProyekBerjalan }}
+                        </h3>
+                    </div>
+
+                    <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-900">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"
+                                d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    </div>
+                </div>
+
+                <div class="mt-5 flex items-center gap-2 border-t border-slate-100 pt-4">
+                    <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                    <span class="text-[11px] font-semibold text-slate-500">
+                        Sedang dikerjakan
+                    </span>
+                </div>
+            </div>
+
+
+            {{-- PROYEK SELESAI --}}
+            <div class="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <p class="text-xs font-semibold text-slate-500">
+                            Proyek Selesai
+                        </p>
+
+                        <h3 class="mt-3 text-3xl font-extrabold tracking-tight text-slate-950">
+                            {{ $totalProyekSelesai }}
+                        </h3>
+                    </div>
+
+                    <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-900">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"
+                                d="M5 13l4 4L19 7M12 22a10 10 0 110-20 10 10 0 010 20z" />
+                        </svg>
+                    </div>
+                </div>
+
+                <div class="mt-5 flex items-center gap-2 border-t border-slate-100 pt-4">
+                    <span class="text-[11px] font-semibold text-slate-500">
+                        Penugasan telah selesai
+                    </span>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+
+    {{-- =========================================================
+        QUICK ACCESS
+    ========================================================== --}}
+    <section class="mb-9">
+
+        <div class="mb-4">
+            <h2 class="text-sm font-bold text-slate-900">
+                Akses Cepat
+            </h2>
+            <p class="mt-1 text-xs text-slate-500">
+                Akses fitur utama untuk menunjang pekerjaan lapangan.
+            </p>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+
+            {{-- RIWAYAT ABSENSI --}}
+            <a href="{{ route('pengawas.riwayat.absensi') }}"
+                class="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 transition duration-200 hover:-translate-y-1 hover:border-slate-400 hover:shadow-md">
+
+                <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-900 transition group-hover:bg-black group-hover:text-white">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"
+                            d="M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01" />
+                    </svg>
+                </div>
+
+                <div class="min-w-0 flex-1">
+                    <h3 class="text-xs font-bold text-slate-900">
+                        Riwayat Absensi
+                    </h3>
+                    <p class="mt-1 text-[11px] leading-5 text-slate-500">
+                        Lihat catatan absensi.
+                    </p>
+                </div>
+
+                <svg class="h-4 w-4 shrink-0 text-slate-300 transition group-hover:translate-x-1 group-hover:text-black"
+                    fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
                         d="m9 18 6-6-6-6" />
                 </svg>
             </a>
 
-            {{-- ABSENSI SORE TERTUNDA --}}
-            <a href="{{ route('pengawas.absensi-tertunda') }}"
-                class="group mb-4 flex items-center justify-between gap-4 rounded-2xl border border-amber-200 bg-white p-4 shadow-sm transition hover:border-amber-300 hover:shadow-md sm:p-5">
 
-                <div class="flex min-w-0 items-center gap-3">
-                    <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-                        <svg class="h-6 w-6" fill="none" stroke="currentColor"
-                            viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                stroke-width="1.7"
-                                d="M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                    </div>
+            {{-- LAPORAN PROGRESS --}}
+            <a href="{{ route('pengawas.laporan-progress.index') }}"
+                class="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 transition duration-200 hover:-translate-y-1 hover:border-slate-400 hover:shadow-md">
 
-                    <div class="min-w-0">
-                        <h2 class="text-sm font-bold text-slate-800 sm:text-base">
-                            Absensi Sore Tertunda
-                        </h2>
-
-                        <p class="mt-1 text-xs leading-5 text-slate-500 sm:text-sm">
-                            Lengkapi laporan dari hari sebelumnya.
-                        </p>
-                    </div>
+                <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-900 transition group-hover:bg-black group-hover:text-white">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"
+                            d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h6l6 6v10a2 2 0 01-2 2z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"
+                            d="M13 3v6h6" />
+                    </svg>
                 </div>
 
-                <svg class="h-5 w-5 shrink-0 text-slate-400 transition group-hover:translate-x-1"
+                <div class="min-w-0 flex-1">
+                    <h3 class="text-xs font-bold text-slate-900">
+                        Laporan Progress
+                    </h3>
+                    <p class="mt-1 text-[11px] leading-5 text-slate-500">
+                        Pantau perkembangan proyek.
+                    </p>
+                </div>
+
+                <svg class="h-4 w-4 shrink-0 text-slate-300 transition group-hover:translate-x-1 group-hover:text-black"
                     fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round"
-                        stroke-width="1.8" d="m9 18 6-6-6-6" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                        d="m9 18 6-6-6-6" />
                 </svg>
             </a>
-            {{-- SECTION TITLE --}}
-            <div class="mb-5 flex items-center gap-3">
 
-                <div class="h-px flex-1 bg-slate-200"></div>
 
-                <span class="shrink-0 px-1 text-[11px] font-bold uppercase tracking-[0.15em] text-[#0c2340]">
+            {{-- ABSENSI TERTUNDA --}}
+            <a href="{{ route('pengawas.absensi-tertunda') }}"
+                class="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 transition duration-200 hover:-translate-y-1 hover:border-slate-400 hover:shadow-md">
+
+                <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-900 transition group-hover:bg-black group-hover:text-white">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"
+                            d="M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+
+                <div class="min-w-0 flex-1">
+                    <h3 class="text-xs font-bold text-slate-900">
+                        Absensi Tertunda
+                    </h3>
+                    <p class="mt-1 text-[11px] leading-5 text-slate-500">
+                        Periksa absensi yang belum lengkap.
+                    </p>
+                </div>
+
+                <svg class="h-4 w-4 shrink-0 text-slate-300 transition group-hover:translate-x-1 group-hover:text-black"
+                    fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                        d="m9 18 6-6-6-6" />
+                </svg>
+            </a>
+
+
+            {{-- TUGAS LAPANGAN --}}
+            <a href="#daftar-proyek"
+                class="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 transition duration-200 hover:-translate-y-1 hover:border-slate-400 hover:shadow-md">
+
+                <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-900 transition group-hover:bg-black group-hover:text-white">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"
+                            d="M3 7a2 2 0 012-2h5l2 2h7a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
+                    </svg>
+                </div>
+
+                <div class="min-w-0 flex-1">
+                    <h3 class="text-xs font-bold text-slate-900">
+                        Tugas Lapangan
+                    </h3>
+                    <p class="mt-1 text-[11px] leading-5 text-slate-500">
+                        Lihat daftar proyek Anda.
+                    </p>
+                </div>
+
+                <svg class="h-4 w-4 shrink-0 text-slate-300 transition group-hover:translate-x-1 group-hover:text-black"
+                    fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                        d="m9 18 6-6-6-6" />
+                </svg>
+            </a>
+
+        </div>
+    </section>
+
+
+    {{-- =========================================================
+        PROJECT LIST
+    ========================================================== --}}
+    <section id="daftar-proyek" class="scroll-mt-24">
+
+        <div class="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+
+            <div>
+                <p class="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
+                    Manajemen Penugasan
+                </p>
+
+                <h2 class="mt-2 text-lg font-extrabold tracking-tight text-slate-950">
                     Tugas Lapangan Anda
-                </span>
+                </h2>
 
-                <div class="h-px flex-1 bg-slate-200"></div>
-
+                <p class="mt-1 text-xs text-slate-500">
+                    Informasi proyek dan status absensi harian.
+                </p>
             </div>
 
+            <div class="inline-flex w-fit items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
+                <span class="h-1.5 w-1.5 rounded-full bg-black"></span>
+                <span class="text-[11px] font-bold text-slate-700">
+                    {{ $totalProyek }} Proyek Ditugaskan
+                </span>
+            </div>
 
-            {{-- =====================================================
-                PROJECT GRID
-            ====================================================== --}}
-            <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-
-                @forelse($proyekDitugaskan as $proyek)
-
-                {{-- =================================================
-                    PROJECT CARD
-                ================================================== --}}
-                <article class="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-all hover:border-slate-300 hover:shadow-md">
-
-                    {{-- Status Indicator --}}
-                    <div
-                        class="absolute bottom-0 left-0 top-0 w-1
-                            {{ $proyek->status == 'Berjalan'
-                                ? 'bg-emerald-500'
-                                : 'bg-slate-400' }}">
-                    </div>
+        </div>
 
 
-                    {{-- PROJECT HEADER --}}
-                    <div class="flex items-start justify-between gap-4 pl-2">
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+
+            @forelse($proyeks as $proyek)
+
+            @php
+            $laporanHariIni = \App\Models\LaporanHarian::where('proyek_id', $proyek->id)
+            ->whereDate('tanggal', now()->toDateString())
+            ->latest('id')
+            ->first();
+
+            $statusValidasi = $laporanHariIni?->status_validasi;
+
+            $statusProyekClass = match ($proyek->status) {
+            'Berjalan' => 'bg-emerald-50 text-emerald-700 border-emerald-100',
+            'Selesai' => 'bg-slate-100 text-slate-700 border-slate-200',
+            default => 'bg-amber-50 text-amber-700 border-amber-100',
+            };
+            @endphp
+
+            <article class="group overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition duration-200 hover:border-slate-300 hover:shadow-md">
+
+                {{-- PROJECT INFORMATION --}}
+                <div class="p-5 sm:p-6">
+
+                    <div class="flex items-start justify-between gap-4">
 
                         <div class="min-w-0 flex-1">
 
-                            <h3 class="text-base font-bold leading-snug text-slate-800 sm:text-lg">
+                            <div class="mb-3 flex items-center gap-2">
+                                <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"
+                                            d="M3 21h18M5 21V7l7-4 7 4v14" />
+                                    </svg>
+                                </span>
+
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    Proyek Penugasan
+                                </span>
+                            </div>
+
+                            <h3 class="text-base font-extrabold leading-snug text-slate-950">
                                 {{ $proyek->nama_proyek }}
                             </h3>
 
-
-                            {{-- Lokasi --}}
-                            <p class="mt-2 flex items-start text-xs font-medium leading-5 text-slate-500 sm:text-sm">
-
-                                <svg
-                                    class="mr-1.5 mt-0.5 h-4 w-4 shrink-0 text-slate-400"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24">
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="1.5"
+                            <div class="mt-2 flex items-start gap-2 text-xs leading-5 text-slate-500">
+                                <svg class="mt-0.5 h-4 w-4 shrink-0 text-slate-400" fill="none"
+                                    stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
                                         d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="1.5"
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
                                         d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
                                 </svg>
 
-                                <span>
-                                    {{ $proyek->lokasi }}
-                                </span>
-
-                            </p>
+                                <span>{{ $proyek->lokasi }}</span>
+                            </div>
 
                         </div>
 
-
-                        {{-- STATUS --}}
-                        <span
-                            class="shrink-0 rounded-lg border px-2 py-1 text-[10px] font-bold uppercase tracking-wider
-                                {{ $proyek->status == 'Berjalan'
-                                    ? 'border-emerald-100 bg-emerald-50 text-emerald-600'
-                                    : 'border-slate-200 bg-slate-50 text-slate-600' }}">
+                        <span class="shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-bold {{ $statusProyekClass }}">
                             {{ $proyek->status }}
                         </span>
 
                     </div>
 
 
-                    {{-- =================================================
-                        ABSENSI ACTION
-                    ================================================== --}}
-                    <div class="mt-5 border-t border-slate-100 pl-2 pt-5">
+                    {{-- PROJECT ACTIONS --}}
+                    <div class="mt-5 grid grid-cols-1 gap-2 border-t border-slate-100 pt-5 sm:grid-cols-2">
 
-                        @php
+                        <a href="{{ route('pengawas.laporan-progress.show', $proyek->id) }}"
+                            class="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50">
 
-                        /*
-                        * ==================================================
-                        * Ambil laporan harian proyek hari ini.
-                        *
-                        * Status utama menggunakan LaporanHarian karena
-                        * satu proyek dapat memiliki banyak record Absensi.
-                        * ==================================================
-                        */
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"
+                                    d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h6l6 6v10a2 2 0 01-2 2z" />
+                            </svg>
 
-                        $laporanHariIni = \App\Models\LaporanHarian::where(
-                        'proyek_id',
-                        $proyek->id
-                        )
-                        ->whereDate(
-                        'tanggal',
-                        \Carbon\Carbon::now()->format('Y-m-d')
-                        )
-                        ->latest('id')
-                        ->first();
-
-                        $statusValidasi = $laporanHariIni?->status_validasi;
-
-                        @endphp
+                            Lihat Progress
+                        </a>
 
 
-                        {{-- =================================================
-                            BELUM ABSEN
-                        ================================================== --}}
+                        {{-- ATTENDANCE STATUS --}}
                         @if(!$laporanHariIni)
 
-                        <a
-                            href="{{ route('absensi.create', $proyek->id) }}"
-                            class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0c2340] px-4 py-3 text-sm font-bold text-white shadow-[0_4px_12px_-4px_rgba(12,35,64,0.45)] transition-all hover:bg-[#102d52] focus:outline-none focus:ring-4 focus:ring-[#0c2340]/10">
+                        <a href="{{ route('absensi.create', $proyek->id) }}"
+                            class="inline-flex items-center justify-center gap-2 rounded-xl bg-black px-4 py-3 text-xs font-bold text-white transition hover:bg-slate-800">
 
-                            <svg
-                                class="h-4 w-4"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24">
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                                    d="M12 3v18m9-9H3" />
                             </svg>
 
                             Buka Absensi Pagi
-
                         </a>
 
-
-                        {{-- =================================================
-                            SUDAH ABSEN PAGI
-                        ================================================== --}}
                         @elseif($statusValidasi === 'Draft Pagi')
 
-                        <a
-                            href="{{ route('absensi.create', $proyek->id) }}"
-                            class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-800 px-4 py-3 text-sm font-bold text-white shadow-sm transition-all hover:bg-slate-900 focus:outline-none focus:ring-4 focus:ring-slate-500/10">
+                        <a href="{{ route('absensi.create', $proyek->id) }}"
+                            class="inline-flex items-center justify-center gap-2 rounded-xl bg-black px-4 py-3 text-xs font-bold text-white transition hover:bg-slate-800">
 
-                            <svg
-                                class="h-4 w-4"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24">
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                                    d="M12 3v18m9-9H3" />
                             </svg>
 
                             Tutup Absensi Sore
-
                         </a>
 
-
-                        {{-- =================================================
-                            MENUNGGU VALIDASI
-                        ================================================== --}}
                         @elseif($statusValidasi === 'Menunggu Persetujuan')
 
-                        <div class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-700">
+                        <div class="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-xs font-bold text-blue-700">
 
-                            <svg
-                                class="h-4 w-4"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24">
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
                                     d="M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z" />
                             </svg>
 
                             Menunggu Validasi Admin
-
                         </div>
 
-
-                        {{-- =================================================
-                            DITOLAK
-                        ================================================== --}}
                         @elseif($statusValidasi === 'Ditolak')
 
-                        <a
-                            href="{{ route('absensi.create', $proyek->id) }}"
-                            class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700 shadow-sm transition-all hover:border-rose-300 hover:bg-rose-100 focus:outline-none focus:ring-4 focus:ring-rose-500/10">
+                        <a href="{{ route('absensi.create', $proyek->id) }}"
+                            class="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700 transition hover:bg-rose-100">
 
-                            <svg
-                                class="h-4 w-4"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24">
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
                                     d="M12 9v4m0 4h.01M10.29 3.86l-7.82 13.5A2 2 0 004.2 20.4h15.6a2 2 0 001.73-3.04l-7.82-13.5a2 2 0 00-3.46 0z" />
                             </svg>
 
-                            Perbaiki & Kirim Ulang
-
+                            Perbaiki Absensi
                         </a>
 
-
-                        {{-- =================================================
-                            DISETUJUI
-                        ================================================== --}}
                         @elseif($statusValidasi === 'Disetujui')
 
-                        <div class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-700">
+                        <div class="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-700">
 
-                            <svg
-                                class="h-4 w-4"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24">
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                                    d="M5 13l4 4L19 7" />
                             </svg>
 
                             Absensi Disetujui
-
                         </div>
 
-
-                        {{-- =================================================
-                            FALLBACK
-                        ================================================== --}}
                         @else
 
-                        <div class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-600">
+                        <div class="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-bold text-slate-600">
 
-                            <svg
-                                class="h-4 w-4"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24">
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
                                     d="M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z" />
                             </svg>
 
                             {{ $statusValidasi ?: 'Status Belum Tersedia' }}
-
                         </div>
 
                         @endif
 
                     </div>
 
-                </article>
-
-                @empty
-
-                {{-- =================================================
-                    EMPTY STATE
-                ================================================== --}}
-                <div class="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center shadow-sm lg:col-span-2">
-
-                    <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-slate-100 bg-slate-50">
-
-                        <svg
-                            class="h-6 w-6 text-slate-300"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24">
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="1.5"
-                                d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
-                        </svg>
-
-                    </div>
-
-
-                    <p class="mt-4 text-sm font-bold text-slate-700">
-                        Belum Ada Tugas Aktif
-                    </p>
-
-                    <p class="mx-auto mt-1.5 max-w-sm text-xs leading-5 text-slate-500">
-                        Anda belum ditugaskan ke proyek manapun.
-                        Hubungi Admin kantor pusat.
-                    </p>
-
                 </div>
 
-                @endforelse
+            </article>
+
+            @empty
+
+            {{-- EMPTY STATE --}}
+            <div class="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center xl:col-span-2">
+
+                <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+                    <svg class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                            d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+                    </svg>
+                </div>
+
+                <h3 class="mt-5 text-sm font-bold text-slate-900">
+                    Saat ini belum terdapat proyek dengan status Akan Dimulai atau Berjalan.
+                </h3>
+
+                <p class="mx-auto mt-2 max-w-sm text-xs leading-6 text-slate-500">
+                    Saat ini belum terdapat proyek yang ditugaskan kepada Anda.
+                    Silakan hubungi admin untuk mendapatkan informasi lebih lanjut.
+                </p>
 
             </div>
 
-        </main>
+            @endforelse
 
-    </div>
+        </div>
+
+    </section>
+
+
+    {{-- =========================================================
+        FOOTER
+    ========================================================== --}}
+    <footer class="mt-10 border-t border-slate-200 pt-5">
+        <div class="flex flex-col items-center justify-between gap-2 text-center sm:flex-row sm:text-left">
+            <p class="text-[10px] font-medium text-slate-400">
+                &copy; {{ date('Y') }} CV Mahesa Karya Perdana.
+                Seluruh hak cipta dilindungi.
+            </p>
+
+            <p class="text-[10px] font-medium text-slate-400">
+                Panel Pengawas
+            </p>
+        </div>
+    </footer>
 
 </div>
 

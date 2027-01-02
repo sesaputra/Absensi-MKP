@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+
 class Proyek extends Model
 {
     protected $fillable = [
@@ -108,6 +109,42 @@ class Proyek extends Model
     {
         return $this->hasMany(
             Kasbon::class,
+            'proyek_id'
+        );
+    }
+
+    public function piutangs(): HasMany
+    {
+        return $this->hasMany(
+            Piutang::class,
+            'proyek_id'
+        );
+    }
+
+    /*
+|--------------------------------------------------------------------------
+| Progress Anggaran
+|--------------------------------------------------------------------------
+*/
+
+    public function progressAnggarans(): HasMany
+    {
+        return $this->hasMany(
+            ProgressAnggaranProyek::class,
+            'proyek_id'
+        );
+    }
+
+    /*
+|--------------------------------------------------------------------------
+| Laporan Progress
+|--------------------------------------------------------------------------
+*/
+
+    public function laporanProgress(): HasMany
+    {
+        return $this->hasMany(
+            LaporanProgressProyek::class,
             'proyek_id'
         );
     }
